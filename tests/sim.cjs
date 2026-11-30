@@ -86,6 +86,16 @@ const before = r => ({trades: r.trades.filter(t => t.exit <= cut), choices: r.ch
 assert.deepStrictEqual(before(other), before(auto));
 const calm = adapt(wave.map(c => ({...c, o: 100, h: 100, l: 100, c: 100})), {}, combos);
 assert.strictEqual(calm.current, null); assert.strictEqual(calm.trades.length, 0);
+// exigência: com custos enormes a prudente fica parada, a ativa entra na mesma (e a cache é partilhada)
+const costly = {fee: 0.2}, cache = new Map();
+const strict = adapt(wave, costly, combos, {cache, policy: "strict"});
+const balanced = adapt(wave, costly, combos, {cache, policy: "balanced"});
+const active = adapt(wave, costly, combos, {cache, policy: "active"});
+assert.strictEqual(strict.trades.length, 0);
+assert.ok(balanced.trades.length > 0 && active.trades.length > 0);
+assert.ok(strict.choices[0].tried.grossUp > 0 && strict.choices[0].tried.netUp === 0);
+assert.ok(active.current.net < 0);
+
 // resultado numa janela: só conta o que aconteceu depois de `since`
 const candlesW = [0, 60, 120, 180].map(t => ({t}));
 const fake = {equity: [200, 199, 199.5, 201], start: 0, trades: [{exit: 1, net: -1, costs: 0.2}, {exit: 3, net: 1.5, costs: 0.2}]};

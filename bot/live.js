@@ -22,6 +22,7 @@ function EXIT_SETS() { return [[0, 0, 0, true], [2, 1, 0, true], [3, 2, 0, false
 const NAMES = {ema: "EMA 9/21", rsi: "RSI", bb: "Bollinger"};
 const CHOICES = [
   ["auto", "Modo", {1: "Automático", 0: "Manual"}],
+  ["policy", "Exigência do robô", {strict: "Prudente", balanced: "Equilibrada", active: "Sempre ativo"}],
   ["interval", "Velas", {1: "1 min", 5: "5 min", 15: "15 min", 60: "1 h"}],
   ["strategy", "Estratégia", {ema: "EMA 9/21", rsi: "RSI", bb: "Bollinger"}],
   ["fees", "Comissão", Object.fromEntries(Object.entries(FEES).map(([k, v]) => [k, v.label]))],
@@ -33,7 +34,10 @@ const CHOICES = [
 ];
 const LAYERS = {emas: "EMAs 9/21", bands: "Bollinger", long: "EMA 200", rsi: "RSI"};
 const MANUAL = ["strategy", "filter", "tp", "sl", "trail", "signal"];
-const state = {auto: "1", interval: "1", strategy: "ema", fees: "taker", filter: "none", tp: "0", sl: "0", trail: "0", signal: "1",
+const RULES = {strict: "só entra com uma configuração que deu lucro depois de custos (mín. 2 trades)",
+  balanced: "entra com a melhor configuração que ganhou antes de custos, mesmo que os custos a deixem negativa",
+  active: "entra com a configuração menos má, desde que tenha feito entradas"};
+const state = {auto: "1", policy: "balanced", interval: "1", strategy: "ema", fees: "taker", filter: "none", tp: "0", sl: "0", trail: "0", signal: "1",
   emas: true, bands: false, long: false, rsi: false};
 const $ = id => document.getElementById(id);
 const panels = [];
@@ -74,7 +78,7 @@ function toolbar() {
   const bar = $("toolbar");
   bar.replaceChildren();
   const group = (title, buttons) => { const g = el("div", undefined, "group"), seg = el("div", undefined, "seg"); seg.append(...buttons); g.append(el("span", title), seg); bar.append(g); };
-  for (const [key, title, values] of CHOICES.filter(([key]) => state.auto === "0" || !MANUAL.includes(key)))
+  for (const [key, title, values] of CHOICES.filter(([key]) => state.auto === "0" ? key !== "policy" : !MANUAL.includes(key)))
     group(title, Object.entries(values).sort(([a], [b]) => key === "auto" || key === "signal" ? b - a : key === "tp" || key === "sl" || key === "trail" ? a - b : 0)
       .map(([value, label]) => button(label, String(state[key]) === value, () => apply({[key]: value}))));
   group("Mostrar no gráfico", Object.entries(LAYERS).map(([key, label]) => button(label, state[key], () => { state[key] = !state[key]; toolbar(); panels.forEach(p => p.dirty = true); })));
@@ -91,7 +95,7 @@ function toolbar() {
     bar.append(g);
   }
   $("rule").textContent = state.auto === "1"
-    ? "Automático: a cada 60 velas o sistema testa 36 combinações nas 360 velas anteriores, usa a que mais ganhou depois de custos e, se nenhuma ganhou, não negoceia. Os resultados mostrados são os das velas seguintes à escolha."
+    ? `Automático: a cada 60 velas o sistema testa 36 combinações nas 360 velas anteriores e ${RULES[state.policy]}. Só entra quando essa configuração dá sinal. Os resultados mostrados são os das velas seguintes à escolha.`
     : STRATEGIES[state.strategy].rule;
 }
 
@@ -183,7 +187,8 @@ function merge(p, candle) {
 }
 
 function run(p) {
-  return state.auto === "1" ? adapt(p.candles, options(), COMBOS, {cache: p.cache}) : simulate(p.candles, state.strategy, options());
+  return state.auto === "1" ? adapt(p.candles, options(), COMBOS, {cache: p.cache, policy: state.policy})
+    : simulate(p.candles, state.strategy, options());
 }
 
 const describe = c => [NAMES[c.strategy], c.filter === "none" ? "" : "filtro " + FILTERS[c.filter],
@@ -210,12 +215,13 @@ function recompute(p, keepChoices) {
 }
 
 function choices(p) {
-  const r = p.result, all = p.candles, now = r.current;
+  const r = p.result, all = p.candles, now = r.current, tried = r.choices[r.choices.length - 1]?.tried;
   p.system.className = "system";
-  p.system.replaceChildren(el("b", now ? "Sistema agora: a negociar" : "Sistema agora: em espera"),
-    el("div", now ? `${describe(now.cfg)} (nas 360 velas anteriores: ${money(now.net)} em ${now.trades} trades)`
-      : all.length <= r.start ? "Sem velas suficientes para escolher."
-      : "Nenhuma das 36 combinações deu lucro depois de custos nas 360 velas anteriores. Ficar parado perde menos.", "muted"));
+  p.system.replaceChildren(el("b", !now ? "Sistema agora: em espera" : p.result.open ? "Sistema agora: com posição aberta" : "Sistema agora: pronto, à espera de sinal"),
+    el("div", now ? `${describe(now.cfg)} · no treino: ${money(now.net)} com custos, ${money(now.gross)} sem custos, ${now.trades} trades`
+      : all.length <= r.start ? "Sem velas suficientes para escolher." : "Nenhuma configuração cumpre a exigência escolhida.", "muted"),
+    el("div", tried ? `Porquê: ${tried.total} testadas · ${tried.traded} fizeram entradas · ${tried.grossUp} ganharam antes de custos · ${tried.netUp} ganharam depois de custos` : "", "muted"));
+  if (now && now.net <= 0) p.system.append(el("div", `Atenção: esta configuração perdeu no treino. Entra só porque a exigência não é a prudente.`, "bad"));
   p.rankTitle.textContent = "O que o sistema escolheu em cada bloco";
   table(p.rankBody, ["Desde", "Escolha", "No treino", "Resultado real no bloco"], r.choices.map((choice, i) => {
     const to = r.choices[i + 1]?.from ?? all.length;
@@ -380,9 +386,12 @@ async function refreshDay() {
     try {
       const candles = await candlesOf(item, DAY_INTERVAL);
       if (round !== dayRound) return;               // mudaram as definições entretanto
-      const result = adapt(candles, options(), COMBOS, {cache: entry.cache});
       const since = candles[candles.length - 1].t - 86400;
-      Object.assign(entry, {result, last: candles[candles.length - 1].c, stats: pnlSince(result, candles, since), at: Date.now(), error: null});
+      const runs = Object.fromEntries(Object.keys(POLICIES).map(policy => {
+        const result = adapt(candles, options(), COMBOS, {cache: entry.cache, policy});
+        return [policy, {result, stats: pnlSince(result, candles, since)}];
+      }));
+      Object.assign(entry, {runs, last: candles[candles.length - 1].c, at: Date.now(), error: null});
       delete prices[item.ws];                       // o histórico é mais recente do que um preço antigo
     } catch (err) { entry.error = err.message; }
     drawDay();
@@ -391,18 +400,32 @@ async function refreshDay() {
 }
 
 function resetDay() {
-  for (const entry of Object.values(day)) { entry.cache.clear(); entry.stats = null; }
+  for (const entry of Object.values(day)) { entry.cache.clear(); entry.runs = null; }
   drawDay();
   refreshDay();
 }
 
 function drawDay() {
   let net = 0, trades = 0, wins = 0, costs = 0, ready = 0, partial = false, oldest = Date.now();
+  // posição aberta ao preço de agora
+  const valued = (entry, item, policy) => {
+    const {result, stats} = entry.runs[policy], live = prices[item.ws];
+    return stats.net + (result.open && live ? result.open.qty * (live - entry.last) : 0);
+  };
+  const compare = Object.entries({strict: "Prudente", balanced: "Equilibrada", active: "Sempre ativo"}).map(([policy, label]) => {
+    const done = Object.entries(INSTRUMENTS).filter(([id]) => day[id].runs);
+    const total = done.reduce((sum, [id, item]) => sum + valued(day[id], item, policy), 0);
+    const count = done.reduce((sum, [id]) => sum + day[id].runs[policy].stats.trades, 0);
+    const node = el("span", `${label}: `, policy === state.policy ? "" : "muted");
+    node.append(el("b", done.length ? money(total) : "…", done.length ? sign(total) : ""), ` (${count} trades)`);
+    return node;
+  });
+  $("dayCompare").replaceChildren(el("span", "Mesmas 24 h por exigência:", "muted"), ...compare);
   const rows = Object.entries(INSTRUMENTS).map(([id, item]) => {
-    const entry = day[id], s = entry.stats;
-    if (!s) return el("span", `${item.label}: ${entry.error ? "sem dados" : "a calcular…"}`, "muted");
-    const open = entry.result.open, live = prices[item.ws];
-    const value = s.net + (open && live ? open.qty * (live - entry.last) : 0);    // posição aberta ao preço de agora
+    const entry = day[id];
+    if (!entry.runs) return el("span", `${item.label}: ${entry.error ? "sem dados" : "a calcular…"}`, "muted");
+    const {result, stats: s} = entry.runs[state.policy], open = result.open;
+    const value = valued(entry, item, state.policy);
     net += value; trades += s.trades; wins += s.wins; costs += s.costs; ready++;
     partial = partial || !s.complete;
     oldest = Math.min(oldest, entry.at);

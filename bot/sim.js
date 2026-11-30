@@ -156,18 +156,30 @@ function simulate(candles, key, options = {}) {
     net: last - capital, drawdown};
 }
 
-// Modo automático, sem lookahead: em cada fronteira de bloco escolhe a configuração que mais ganhou nas
-// `train` velas anteriores (depois de custos) e usa-a no bloco seguinte. Se nenhuma ganhou, não negocia.
-function adapt(candles, options, combos, {train = 360, block = 60, minTrades = 2, cache = new Map()} = {}) {
+// Exigência do modo automático: que resultado no treino é preciso para uma configuração poder negociar.
+const POLICIES = {
+  strict: s => s.trades >= 2 && s.net > 0,       // lucro depois de custos
+  balanced: s => s.trades >= 1 && s.gross > 0,   // o sinal ganhou antes de custos
+  active: s => s.trades >= 1,                    // basta ter feito entradas
+};
+
+// Modo automático, sem lookahead: em cada fronteira de bloco avalia as configurações nas `train` velas
+// anteriores e usa, no bloco seguinte, a de melhor resultado líquido entre as que a exigência aceita.
+function adapt(candles, options, combos, {train = 360, block = 60, policy = "strict", cache = new Map()} = {}) {
   const seconds = candles.length > 1 ? candles[1].t - candles[0].t : 60, choices = [];
-  const choose = start => {
+  const score = start => {
     const past = candles.slice(start - train, start), shared = indicators(past);
-    let best = null;
-    for (const cfg of combos) {
+    return combos.map(cfg => {
       const r = simulate(past, cfg.strategy, {...options, ...cfg, indicators: shared, pick: undefined});
-      if (r.trades.length >= minTrades && r.net > 0 && (!best || r.net > best.net)) best = {cfg, net: r.net, trades: r.trades.length};
-    }
-    return best;
+      return {cfg, net: r.net, gross: r.grossTotal, trades: r.trades.length};
+    });
+  };
+  // a cache guarda as notas, que servem para qualquer exigência
+  const choose = id => {
+    const scores = cache.get(id);
+    const best = scores.filter(POLICIES[policy]).reduce((a, b) => !a || b.net > a.net ? b : a, null);
+    const count = test => scores.filter(test).length;
+    return {best, tried: {total: scores.length, traded: count(s => s.trades > 0), grossUp: count(s => s.gross > 0), netUp: count(s => s.net > 0)}};
   };
   // fronteiras presas ao relógio, para as escolhas passadas não mudarem quando a janela avança
   const boundary = c => Math.floor(c.t / (seconds * block));
@@ -176,9 +188,10 @@ function adapt(candles, options, combos, {train = 360, block = 60, minTrades = 2
     // a decisão no fecho da vela i pode usar tudo até i; o treino usa só velas anteriores a i
     if (i >= train && (i === train || boundary(c) !== boundary(candles[i - 1]))) {
       const id = boundary(c);
-      if (!cache.has(id)) cache.set(id, choose(i));
-      current = cache.get(id);
-      choices.push({from: i, best: current});
+      if (!cache.has(id)) cache.set(id, score(i));
+      const choice = choose(id);
+      current = choice.best;
+      choices.push({from: i, ...choice});
     }
     return current ? current.cfg : null;
   });
@@ -197,4 +210,4 @@ function pnlSince(result, candles, since) {
     complete: candles[base].t <= since && base >= (result.start || 0)};
 }
 
-if (typeof module !== "undefined") module.exports = {ema, rsi, atr, bollinger, indicators, simulate, adapt, pnlSince, breakEven, sides, STRATEGIES};
+if (typeof module !== "undefined") module.exports = {ema, rsi, atr, bollinger, indicators, simulate, adapt, POLICIES, pnlSince, breakEven, sides, STRATEGIES};
