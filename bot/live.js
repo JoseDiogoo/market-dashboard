@@ -88,7 +88,7 @@ function toolbar() {
       money.inputs = money.inputs || {};
       input = money.inputs[id] = el("input");
       Object.assign(input, {id, type: "number", min: 1, value: fallback});
-      input.addEventListener("input", () => { panels.forEach(p => recompute(p)); resetDay(); });
+      input.addEventListener("input", () => { panels.forEach(p => recompute(p)); resetDay(); drawEdge(); });
     }
     const g = el("label", undefined, "group");
     g.append(el("span", title), input);
@@ -104,8 +104,10 @@ function apply(change) {
   for (const [key, value] of Object.entries(change)) state[key] = String(value);
   toolbar();
   if (newInterval) { panels.forEach(reload); connect(); } else panels.forEach(p => recompute(p));
-  if (change.fees !== undefined) resetDay();     // as outras escolhas não afetam o robô automático
+  if (change.fees !== undefined) { resetDay(); drawEdge(); }     // as outras escolhas não afetam o robô automático
 }
+
+const drawEdge = () => Edge.render($("edge"), state.fees, options().stake);
 
 // ---------- painéis ----------
 function createPanel(id) {
@@ -125,8 +127,8 @@ function createPanel(id) {
   p.others = el("div", "", "muted"); p.rank = el("table"); p.rankNote = el("div", "", "muted"); p.trades = el("table");
   const rankBody = el("tbody", undefined, "pick"), scroll = node => { const d = el("div", undefined, "scroll"); d.append(node); return d; };
   p.rank.append(rankBody); p.rankBody = rankBody;
-  p.rankTitle = el("h2"); p.system = el("div", "", "system"); p.cache = new Map();
-  box.append(head, p.system, p.verdict, p.even, p.note, zoom, p.main, p.readout, p.rsi, p.rankTitle, scroll(p.rank), p.rankNote,
+  p.rankTitle = el("h2"); p.system = el("div", "", "system"); p.cache = new Map(); p.edge = el("div", "", "bad");
+  box.append(head, p.edge, p.system, p.verdict, p.even, p.note, zoom, p.main, p.readout, p.rsi, p.rankTitle, scroll(p.rank), p.rankNote,
     el("h2", "Curva de capital (azul: com custos · laranja: sem custos)"), p.curve, p.others,
     el("h2", "Últimos trades simulados"), scroll(p.trades));
 
@@ -352,6 +354,7 @@ function draw(p) {
   p.even.replaceChildren(el("span", open ? "Posição aberta · Break-even " : "Break-even de uma compra agora "), el("b", `${num(even)} ${unit}`),
     el("span", open ? (now >= even ? " · já cobre os custos" : ` · falta subir ${num(100 * (even / now - 1))}%`) : ` · tem de subir ${num(100 * result.needed)}%`, open ? (now >= even ? "good" : "bad") : ""));
   const quiet = all.filter(c => c.v === 0).length / all.length;
+  p.edge.textContent = Edge.verdict(p.id, state.interval, state.fees);
   p.note.textContent = [result.blocked ? `${result.blocked} compras bloqueadas pelo filtro.` : "",
     FEES[state.fees].mode === "maker" && result.missed ? `${result.missed} ordens limite não executadas.` : "",
     quiet > 0.2 ? `Pouco líquido: ${num(100 * quiet, 0)}% das velas sem negócios; o preço pode ficar parado e a simulação é otimista.` : "",
@@ -497,3 +500,4 @@ toolbar();
 panels.forEach(reload);
 connect();
 refreshDay();
+Edge.load(() => { drawEdge(); panels.forEach(p => p.dirty = true); });

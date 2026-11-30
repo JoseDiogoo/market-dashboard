@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.kraken.com wss://ws.kraken.com; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://api.kraken.com wss://ws.kraken.com; base-uri 'none'">
 <title>Scalping simulado em direto</title>
 <style>
 :root{color-scheme:light dark;--bg:#f6f7f9;--card:#fcfcfb;--text:#17202a;--muted:#5f6b7a;--line:#dde2e8;--one:#2a78d6;--two:#eb6834;--good:#15803d;--bad:#b91c1c}
@@ -48,6 +48,7 @@ tbody.pick tr:not(:first-child){cursor:pointer}tbody.pick tr:not(:first-child):h
   <header><h1>Scalping simulado em direto</h1><b id="status" role="status">A ligar…</b>
     <span class="muted">Preços reais da Kraken. Nenhuma ordem real é enviada. <a href="./">Carteira semanal</a></span></header>
   <section id="toolbar" aria-label="Definições"></section>
+  <section id="edge" aria-label="Varredura de edge"></section>
   <div class="muted" id="rule"></div>
   <section aria-label="Resultado das últimas 24 horas">
     <div class="day"><span><b>Robô automático · últimas 24 h · todos os instrumentos</b></span><span id="dayTotal" class="total">…</span><span id="daySummary" class="muted"></span></div>
@@ -61,7 +62,8 @@ tbody.pick tr:not(:first-child){cursor:pointer}tbody.pick tr:not(:first-child):h
     Filtro ATR: só compra se ATR 14 × 5 cobrir o custo de ida e volta. A maker 0,25% é hipotética: na Kraken Pro o escalão de entrada é 0,40% maker e 0,80% taker.
     A lista "melhor nestas velas" é escolhida a olhar para o passado e não prevê o futuro.</section>
 </main>
-<script src="sim.js?v=4"></script>
-<script src="live.js?v=4"></script>
+<script src="sim.js?v=5"></script>
+<script src="edge.js?v=5"></script>
+<script src="live.js?v=5"></script>
 </body>
 </html>

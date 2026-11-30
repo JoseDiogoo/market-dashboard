@@ -1,0 +1,102 @@
+BTC: ['2021-01-01', '2026-11-30', 621770] em 502 s
+ETH: ['2021-01-01', '2026-11-30', 621772] em 526 s
+SOL: ['2021-05-28', '2026-11-30', 579437] em 521 s
+XRP: ['2021-01-01', '2026-11-30', 621776] em 506 s
+
+configurações testadas: 960 (+240 agregadas por ativo)
+
+===== custos: taker =====
+com amostra suficiente: 894 | positivas 2021-24: 0 | dessas passam 2025-26: 0 | fortes (t>=2 nos dois): 0 | positivas em 2025-26 entre todas: 0
+  5m: 240 configs, mediana por trade 25-26 -1.872%, positivas 0
+  15m: 240 configs, mediana por trade 25-26 -1.825%, positivas 0
+  1h: 240 configs, mediana por trade 25-26 -1.868%, positivas 0
+  4h: 174 configs, mediana por trade 25-26 -1.831%, positivas 0
+-- passaram:
+-- 12 melhores em 2021-24 e o que fizeram depois:
+XRP   1h  climax 2 20        4.0/1.0 BE 56.3% | 21-24 n=   53 acerto 37.7% media -0.911% t=-2.8 | 25-26 n=   36 acerto 19.4% media -1.811% t=-5.5
+XRP   1h  climax 2 20        4.0/1.5 BE 60.3% | 21-24 n=   51 acerto 43.1% media -0.925% t=-2.4 | 25-26 n=   34 acerto 26.5% media -1.827% t=-4.4
+XRP   1h  climax 2 20        5.0/1.0 BE 46.9% | 21-24 n=   53 acerto 30.2% media -0.987% t=-2.6 | 25-26 n=   36 acerto 16.7% media -1.784% t=-4.8
+XRP   1h  climax 3 20        4.0/1.0 BE 56.3% | 21-24 n=   39 acerto 35.9% media -1.000% t=-2.6 | 25-26 n=   24 acerto 20.8% media -1.743% t=-4.2
+XRP   1h  climax 2 20        5.0/1.5 BE 51.0% | 21-24 n=   51 acerto 35.3% media -1.004% t=-2.3 | 25-26 n=   34 acerto 23.5% media -1.755% t=-3.7
+SOL   1h  climax 3 20        4.0/1.5 BE 60.3% | 21-24 n=   36 acerto 41.7% media -1.006% t=-2.2 | 25-26 n=   29 acerto 31.0% media -1.581% t=-3.3
+XRP   1h  climax 2 20        3.0/1.0 BE 70.4% | 21-24 n=   53 acerto 43.4% media -1.060% t=-3.9 | 25-26 n=   37 acerto 21.6% media -1.917% t=-7.1
+XRP   1h  climax 3 20        5.0/1.0 BE 46.9% | 21-24 n=   39 acerto 28.2% media -1.104% t=-2.6 | 25-26 n=   24 acerto 16.7% media -1.784% t=-3.9
+XRP   1h  climax 3 20        4.0/1.5 BE 60.3% | 21-24 n=   38 acerto 39.5% media -1.123% t=-2.6 | 25-26 n=   24 acerto 20.8% media -2.132% t=-4.7
+XRP   1h  climax 3 20        3.0/1.0 BE 70.4% | 21-24 n=   39 acerto 41.0% media -1.152% t=-3.7 | 25-26 n=   24 acerto 20.8% media -1.948% t=-5.9
+SOL   1h  climax 2 20        4.0/1.5 BE 60.3% | 21-24 n=   45 acerto 37.8% media -1.216% t=-3.1 | 25-26 n=   40 acerto 27.5% media -1.772% t=-4.6
+BTC   4h  breakout 55 1.5    4.0/1.5 BE 60.3% | 21-24 n=   61 acerto 37.7% media -1.220% t=-3.6 | 25-26 n=   20 acerto 15.0% media -2.447% t=-5.5
+-- agregadas (4 ativos) positivas em 2021-24: 0
+
+===== custos: maker40 =====
+com amostra suficiente: 894 | positivas 2021-24: 0 | dessas passam 2025-26: 0 | fortes (t>=2 nos dois): 0 | positivas em 2025-26 entre todas: 1
+  5m: 240 configs, mediana por trade 25-26 -1.280%, positivas 0
+  15m: 240 configs, mediana por trade 25-26 -1.228%, positivas 0
+  1h: 240 configs, mediana por trade 25-26 -1.271%, positivas 0
+  4h: 174 configs, mediana por trade 25-26 -1.232%, positivas 1
+-- passaram:
+-- 12 melhores em 2021-24 e o que fizeram depois:
+XRP   1h  climax 2 20        4.0/1.5 BE 46.7% | 21-24 n=   51 acerto 43.1% media -0.208% t=-0.5 | 25-26 n=   34 acerto 26.5% media -1.201% t=-2.6
+XRP   1h  climax 2 20        4.0/1.0 BE 41.8% | 21-24 n=   53 acerto 37.7% media -0.221% t=-0.6 | 25-26 n=   36 acerto 19.4% media -1.221% t=-3.3
+SOL   1h  climax 3 20        4.0/1.5 BE 46.7% | 21-24 n=   36 acerto 41.7% media -0.297% t=-0.6 | 25-26 n=   29 acerto 31.0% media -0.929% t=-1.8
+XRP   1h  climax 3 20        4.0/1.0 BE 41.8% | 21-24 n=   39 acerto 35.9% media -0.321% t=-0.8 | 25-26 n=   24 acerto 20.8% media -1.145% t=-2.5
+XRP   1h  climax 2 20        5.0/1.5 BE 40.0% | 21-24 n=   51 acerto 35.3% media -0.326% t=-0.7 | 25-26 n=   34 acerto 23.5% media -1.142% t=-2.2
+XRP   1h  climax 2 20        5.0/1.0 BE 35.4% | 21-24 n=   53 acerto 30.2% media -0.336% t=-0.8 | 25-26 n=   36 acerto 16.7% media -1.207% t=-3.0
+XRP   1h  climax 2 20        3.0/1.0 BE 51.1% | 21-24 n=   53 acerto 43.4% media -0.344% t=-1.1 | 25-26 n=   37 acerto 21.6% media -1.317% t=-4.3
+XRP   1h  climax 3 20        4.0/1.5 BE 46.7% | 21-24 n=   38 acerto 39.5% media -0.425% t=-0.9 | 25-26 n=   24 acerto 20.8% media -1.536% t=-3.1
+XRP   1h  climax 3 20        3.0/1.0 BE 51.1% | 21-24 n=   39 acerto 41.0% media -0.449% t=-1.3 | 25-26 n=   24 acerto 20.8% media -1.352% t=-3.6
+XRP   1h  climax 3 20        5.0/1.0 BE 35.4% | 21-24 n=   39 acerto 28.2% media -0.463% t=-1.0 | 25-26 n=   24 acerto 16.7% media -1.207% t=-2.4
+SOL   1h  climax 2 20        4.0/1.5 BE 46.7% | 21-24 n=   45 acerto 37.8% media -0.528% t=-1.2 | 25-26 n=   40 acerto 27.5% media -1.139% t=-2.7
+BTC   4h  breakout 55 1.5    4.0/1.5 BE 46.7% | 21-24 n=   61 acerto 37.7% media -0.533% t=-1.4 | 25-26 n=   20 acerto 15.0% media -1.883% t=-3.9
+-- agregadas (4 ativos) positivas em 2021-24: 0
+
+===== custos: zero =====
+com amostra suficiente: 894 | positivas 2021-24: 506 | dessas passam 2025-26: 157 | fortes (t>=2 nos dois): 0 | positivas em 2025-26 entre todas: 284
+  5m: 240 configs, mediana por trade 25-26 -0.089%, positivas 47
+  15m: 240 configs, mediana por trade 25-26 -0.042%, positivas 71
+  1h: 240 configs, mediana por trade 25-26 -0.085%, positivas 88
+  4h: 174 configs, mediana por trade 25-26 -0.048%, positivas 78
+-- passaram:
+SOL   4h  breakout 55 1.5    5.0/1.5 BE 23.1% | 21-24 n=   60 acerto 26.7% media +0.233% t=+0.6 | 25-26 n=   25 acerto 40.0% media +1.100% t=+1.7
+SOL   4h  breakout 55 0      5.0/1.5 BE 23.1% | 21-24 n=   85 acerto 25.9% media +0.182% t=+0.6 | 25-26 n=   36 acerto 36.1% media +0.847% t=+1.6
+SOL   4h  breakout 55 1.5    4.0/1.5 BE 27.3% | 21-24 n=   64 acerto 34.4% media +0.391% t=+1.2 | 25-26 n=   27 acerto 40.7% media +0.741% t=+1.4
+ETH   4h  pullback 50 maximo 3.0/1.0 BE 25.0% | 21-24 n=  113 acerto 25.7% media +0.027% t=+0.2 | 25-26 n=   60 acerto 33.3% media +0.333% t=+1.4
+SOL   15m climax 2 20        5.0/1.0 BE 16.7% | 21-24 n=  204 acerto 18.1% media +0.088% t=+0.5 | 25-26 n=  127 acerto 21.3% media +0.276% t=+1.3
+XRP   1h  breakout 20 1.5    5.0/1.0 BE 16.7% | 21-24 n=  306 acerto 17.3% media +0.039% t=+0.3 | 25-26 n=  128 acerto 21.1% media +0.266% t=+1.2
+SOL   4h  breakout 55 0      4.0/1.5 BE 27.3% | 21-24 n=   90 acerto 31.1% media +0.211% t=+0.8 | 25-26 n=   38 acerto 36.8% media +0.526% t=+1.2
+SOL   4h  breakout 55 1.5    5.0/1.0 BE 16.7% | 21-24 n=   64 acerto 17.2% media +0.031% t=+0.1 | 25-26 n=   26 acerto 26.9% media +0.615% t=+1.2
+SOL   15m climax 2 20        4.0/1.0 BE 20.0% | 21-24 n=  205 acerto 22.9% media +0.146% t=+1.0 | 25-26 n=  127 acerto 24.4% media +0.220% t=+1.2
+SOL   5m  pullback 21 verde  4.0/1.0 BE 20.0% | 21-24 n= 2988 acerto 20.1% media +0.005% t=+0.1 | 25-26 n=  870 acerto 21.6% media +0.080% t=+1.1
+SOL   5m  pullback 21 maximo 4.0/1.0 BE 20.0% | 21-24 n= 2763 acerto 20.5% media +0.023% t=+0.6 | 25-26 n=  808 acerto 21.7% media +0.083% t=+1.1
+SOL   4h  breakout 20 0      5.0/1.5 BE 23.1% | 21-24 n=  123 acerto 26.0% media +0.191% t=+0.7 | 25-26 n=   68 acerto 29.4% media +0.412% t=+1.1
+ETH   4h  pullback 50 maximo 4.0/1.0 BE 20.0% | 21-24 n=  111 acerto 23.4% media +0.171% t=+0.8 | 25-26 n=   56 acerto 26.8% media +0.339% t=+1.1
+SOL   15m pullback 21 verde  3.0/1.0 BE 25.0% | 21-24 n= 2254 acerto 25.1% media +0.003% t=+0.1 | 25-26 n=  678 acerto 26.8% media +0.074% t=+1.1
+SOL   4h  breakout 55 1.5    4.0/1.0 BE 20.0% | 21-24 n=   66 acerto 21.2% media +0.060% t=+0.2 | 25-26 n=   27 acerto 29.6% media +0.481% t=+1.1
+SOL   5m  pullback 21 maximo 4.0/1.5 BE 27.3% | 21-24 n= 2115 acerto 27.4% media +0.008% t=+0.1 | 25-26 n=  623 acerto 29.2% media +0.107% t=+1.1
+SOL   4h  breakout 20 1.5    5.0/1.5 BE 23.1% | 21-24 n=   84 acerto 28.6% media +0.357% t=+1.1 | 25-26 n=   50 acerto 30.0% media +0.450% t=+1.1
+BTC   1h  pullback 50 maximo 5.0/1.5 BE 23.1% | 21-24 n=  257 acerto 23.7% media +0.043% t=+0.2 | 25-26 n=   81 acerto 28.4% media +0.346% t=+1.1
+SOL   15m pullback 21 maximo 3.0/1.0 BE 25.0% | 21-24 n= 1911 acerto 25.2% media +0.008% t=+0.2 | 25-26 n=  619 acerto 26.8% media +0.073% t=+1.0
+XRP   15m climax 2 20        5.0/1.0 BE 16.7% | 21-24 n=  238 acerto 20.6% media +0.235% t=+1.5 | 25-26 n=  101 acerto 20.8% media +0.248% t=+1.0
+-- 12 melhores em 2021-24 e o que fizeram depois:
+XRP   1h  climax 2 20        4.0/1.0 BE 20.0% | 21-24 n=   53 acerto 37.7% media +0.889% t=+2.6 | 25-26 n=   36 acerto 19.4% media -0.028% t=-0.1
+XRP   1h  climax 2 20        4.0/1.5 BE 27.3% | 21-24 n=   51 acerto 43.1% media +0.874% t=+2.3 | 25-26 n=   34 acerto 26.5% media -0.044% t=-0.1
+XRP   1h  climax 2 20        5.0/1.0 BE 16.7% | 21-24 n=   53 acerto 30.2% media +0.811% t=+2.1 | 25-26 n=   36 acerto 16.7% media +0.000% t=+0.0
+XRP   1h  climax 3 20        4.0/1.0 BE 20.0% | 21-24 n=   39 acerto 35.9% media +0.798% t=+2.0 | 25-26 n=   24 acerto 20.8% media +0.042% t=+0.1
+XRP   1h  climax 2 20        5.0/1.5 BE 23.1% | 21-24 n=   51 acerto 35.3% media +0.794% t=+1.8 | 25-26 n=   34 acerto 23.5% media +0.029% t=+0.1
+SOL   1h  climax 3 20        4.0/1.5 BE 27.3% | 21-24 n=   36 acerto 41.7% media +0.792% t=+1.7 | 25-26 n=   29 acerto 31.0% media +0.207% t=+0.4
+XRP   1h  climax 2 20        3.0/1.0 BE 25.0% | 21-24 n=   53 acerto 43.4% media +0.737% t=+2.7 | 25-26 n=   37 acerto 21.6% media -0.135% t=-0.5
+XRP   1h  climax 3 20        5.0/1.0 BE 16.7% | 21-24 n=   39 acerto 28.2% media +0.692% t=+1.6 | 25-26 n=   24 acerto 16.7% media +0.000% t=+0.0
+XRP   1h  climax 3 20        4.0/1.5 BE 27.3% | 21-24 n=   38 acerto 39.5% media +0.673% t=+1.5 | 25-26 n=   24 acerto 20.8% media -0.354% t=-0.8
+XRP   1h  climax 3 20        3.0/1.0 BE 25.0% | 21-24 n=   39 acerto 41.0% media +0.643% t=+2.0 | 25-26 n=   24 acerto 20.8% media -0.167% t=-0.5
+SOL   1h  climax 2 20        4.0/1.5 BE 27.3% | 21-24 n=   45 acerto 37.8% media +0.578% t=+1.4 | 25-26 n=   40 acerto 27.5% media +0.012% t=+0.0
+BTC   4h  breakout 55 1.5    4.0/1.5 BE 27.3% | 21-24 n=   61 acerto 37.7% media +0.574% t=+1.7 | 25-26 n=   20 acerto 15.0% media -0.675% t=-1.5
+-- agregadas (4 ativos) positivas em 2021-24: 145
+TODOS 5m  climax 2 20        5.0/1.0 BE 16.7% | 21-24 n= 2360 acerto 19.1% media +0.144% t=+3.0 | 25-26 n= 1162 acerto 15.7% media -0.060% t=-0.9
+TODOS 5m  climax 2 20        5.0/1.5 BE 23.1% | 21-24 n= 2099 acerto 25.7% media +0.169% t=+2.7 | 25-26 n=  978 acerto 21.8% media -0.084% t=-1.0
+TODOS 5m  climax 3 20        5.0/1.0 BE 16.7% | 21-24 n= 1918 acerto 19.1% media +0.145% t=+2.7 | 25-26 n=  928 acerto 14.1% media -0.153% t=-2.2
+TODOS 5m  climax 2 20        4.0/1.0 BE 20.0% | 21-24 n= 2424 acerto 22.2% media +0.112% t=+2.6 | 25-26 n= 1197 acerto 18.9% media -0.056% t=-1.0
+TODOS 5m  climax 2 25        4.0/1.0 BE 20.0% | 21-24 n= 5378 acerto 21.4% media +0.070% t=+2.5 | 25-26 n= 2451 acerto 18.1% media -0.096% t=-2.5
+TODOS 1h  breakout 55 1.5    5.0/1.0 BE 16.7% | 21-24 n=  683 acerto 20.4% media +0.220% t=+2.4 | 25-26 n=  301 acerto 13.3% media -0.203% t=-1.7
+TODOS 5m  climax 3 20        5.0/1.5 BE 23.1% | 21-24 n= 1742 acerto 25.5% media +0.157% t=+2.3 | 25-26 n=  794 acerto 19.6% media -0.223% t=-2.4
+TODOS 5m  climax 2 20        3.0/1.0 BE 25.0% | 21-24 n= 2479 acerto 27.0% media +0.081% t=+2.3 | 25-26 n= 1243 acerto 23.3% media -0.067% t=-1.4
+TODOS 5m  climax 3 20        4.0/1.0 BE 20.0% | 21-24 n= 1966 acerto 22.1% media +0.106% t=+2.3 | 25-26 n=  955 acerto 17.1% media -0.147% t=-2.4
+TODOS 5m  climax 2 25        5.0/1.0 BE 16.7% | 21-24 n= 5131 acerto 17.9% media +0.072% t=+2.2 | 25-26 n= 2331 acerto 15.1% media -0.092% t=-2.1
