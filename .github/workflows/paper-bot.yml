@@ -16,6 +16,7 @@ on:
         default: atualizar
 permissions:
   contents: write
+  issues: write
 concurrency:
   group: paper-bot        # nunca dois ciclos em simultâneo
   cancel-in-progress: false
@@ -36,9 +37,19 @@ jobs:
           BOT_PASSWORD: ${{ secrets.BOT_PASSWORD }}
           ACAO: ${{ inputs.acao || 'atualizar' }}
           INITIAL_CAPITAL: ${{ vars.INITIAL_CAPITAL }}
-        run: python -m src.cloud "$ACAO"
-      - name: Guardar o estado cifrado
+        shell: bash   # com pipefail: o tee não esconde a falha
         run: |
+          # até 3 tentativas (falhas de rede ou da Kraken); um ciclo que falha não grava nada
+          for tentativa in 1 2 3; do
+            echo "--- tentativa $tentativa" >> run.log
+            python -m src.cloud "$ACAO" 2>&1 | tee -a run.log && exit 0
+            if [ "$tentativa" -lt 3 ]; then sleep 60; fi
+          done
+          exit 1
+      - name: Guardar o estado cifrado
+        shell: bash
+        run: |
+          {
           git add bot/state.enc bot/data.enc
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "paper-bot"
@@ -49,3 +60,23 @@ jobs:
             sleep 10
           done
           exit 1
+          } 2>&1 | tee -a run.log
+      # uma só issue aberta por avaria: as falhas seguintes são comentários e o primeiro sucesso fecha-a
+      - name: Registar a falha numa issue
+        if: failure() || cancelled()   # cancelled: inclui o limite de tempo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          { echo "Ver $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; echo; echo "Fim do log:"; echo '```'; tail -25 run.log | cut -c1-300 || true; echo '```'; } > body.md
+          n=$(gh issue list --state open --limit 200 --json number,title --jq '[.[] | select(.title == "Paper trading falhou")][0].number // empty')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file body.md; else gh issue create --title "Paper trading falhou" --body-file body.md; fi
+      - name: Fechar a issue quando voltar ao normal
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          n=$(gh issue list --state open --limit 200 --json number,title --jq '[.[] | select(.title == "Paper trading falhou")][0].number // empty')
+          if [ -n "$n" ]; then gh issue close "$n" --comment "Voltou ao normal: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
