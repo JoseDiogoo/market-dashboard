@@ -1,6 +1,6 @@
 // node tests/sim.cjs
 const assert = require("assert");
-const {ema, rsi, atr, bollinger, simulate, adapt, breakEven, STRATEGIES} = require("../bot/sim.js");
+const {ema, rsi, atr, bollinger, simulate, adapt, pnlSince, breakEven, STRATEGIES} = require("../bot/sim.js");
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} != ${b}`);
 
 assert.deepStrictEqual(ema([1, 2, 3, 4, 5], 3), [null, null, 2, 3, 4]);
@@ -86,4 +86,11 @@ const before = r => ({trades: r.trades.filter(t => t.exit <= cut), choices: r.ch
 assert.deepStrictEqual(before(other), before(auto));
 const calm = adapt(wave.map(c => ({...c, o: 100, h: 100, l: 100, c: 100})), {}, combos);
 assert.strictEqual(calm.current, null); assert.strictEqual(calm.trades.length, 0);
+// resultado numa janela: só conta o que aconteceu depois de `since`
+const candlesW = [0, 60, 120, 180].map(t => ({t}));
+const fake = {equity: [200, 199, 199.5, 201], start: 0, trades: [{exit: 1, net: -1, costs: 0.2}, {exit: 3, net: 1.5, costs: 0.2}]};
+const day = pnlSince(fake, candlesW, 70);
+near(day.net, 2); assert.strictEqual(day.trades, 1); assert.strictEqual(day.wins, 1); assert.ok(day.complete);
+assert.ok(!pnlSince(fake, candlesW, -10).complete);                  // faltam dados
+assert.ok(!pnlSince({...fake, start: 2}, candlesW, 70).complete);    // o automático ainda não decidia
 console.log("sim.js: ok");

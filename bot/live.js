@@ -84,7 +84,7 @@ function toolbar() {
       money.inputs = money.inputs || {};
       input = money.inputs[id] = el("input");
       Object.assign(input, {id, type: "number", min: 1, value: fallback});
-      input.addEventListener("input", () => panels.forEach(p => recompute(p)));
+      input.addEventListener("input", () => { panels.forEach(p => recompute(p)); resetDay(); });
     }
     const g = el("label", undefined, "group");
     g.append(el("span", title), input);
@@ -100,6 +100,7 @@ function apply(change) {
   for (const [key, value] of Object.entries(change)) state[key] = String(value);
   toolbar();
   if (newInterval) { panels.forEach(reload); connect(); } else panels.forEach(p => recompute(p));
+  if (change.fees !== undefined) resetDay();     // as outras escolhas não afetam o robô automático
 }
 
 // ---------- painéis ----------
@@ -153,15 +154,19 @@ async function reload(p) {
   await history(p);
 }
 
+async function candlesOf(item, interval) {
+  const url = `https://api.kraken.com/0/public/OHLC?pair=${item.rest}&interval=${interval}${item.extra || ""}`;
+  const reply = await (await fetch(url, {cache: "no-store"})).json();
+  if (reply.error.length) throw new Error(reply.error.join(", "));
+  const rows = Object.entries(reply.result).find(([name]) => name !== "last")[1];
+  return rows.map(r => ({t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[6])}));
+}
+
 async function history(p) {
   const id = p.id, interval = state.interval, item = INSTRUMENTS[id];
   try {
-    const url = `https://api.kraken.com/0/public/OHLC?pair=${item.rest}&interval=${interval}${item.extra || ""}`;
-    const reply = await (await fetch(url, {cache: "no-store"})).json();
-    if (reply.error.length) throw new Error(reply.error.join(", "));
+    const fresh = await candlesOf(item, interval);
     if (id !== p.id || interval !== state.interval) return;
-    const rows = Object.entries(reply.result).find(([name]) => name !== "last")[1];
-    const fresh = rows.map(r => ({t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[6])}));
     const live = p.candles?.[p.candles.length - 1];
     p.candles = fresh;
     if (live) merge(p, live);                 // não voltar atrás em relação ao que o WebSocket já trouxe
@@ -361,17 +366,76 @@ function draw(p) {
   }));
 }
 
+// ---------- resultado das últimas 24 h, modo automático, todos os instrumentos ----------
+// Sempre em velas de 5 min: 720 velas = 360 para o primeiro treino + 30 h avaliadas.
+const DAY_INTERVAL = 5;
+const day = Object.fromEntries(Object.keys(INSTRUMENTS).map(id => [id, {cache: new Map()}]));
+const prices = {};                    // último preço de cada símbolo, ao segundo
+let dayRound = 0;
+
+async function refreshDay() {
+  const round = ++dayRound;
+  for (const [id, item] of Object.entries(INSTRUMENTS)) {
+    const entry = day[id];
+    try {
+      const candles = await candlesOf(item, DAY_INTERVAL);
+      if (round !== dayRound) return;               // mudaram as definições entretanto
+      const result = adapt(candles, options(), COMBOS, {cache: entry.cache});
+      const since = candles[candles.length - 1].t - 86400;
+      Object.assign(entry, {result, last: candles[candles.length - 1].c, stats: pnlSince(result, candles, since), at: Date.now(), error: null});
+      delete prices[item.ws];                       // o histórico é mais recente do que um preço antigo
+    } catch (err) { entry.error = err.message; }
+    drawDay();
+    await new Promise(done => setTimeout(done, 1200));   // respeitar o limite de pedidos da Kraken
+  }
+}
+
+function resetDay() {
+  for (const entry of Object.values(day)) { entry.cache.clear(); entry.stats = null; }
+  drawDay();
+  refreshDay();
+}
+
+function drawDay() {
+  let net = 0, trades = 0, wins = 0, costs = 0, ready = 0, partial = false, oldest = Date.now();
+  const rows = Object.entries(INSTRUMENTS).map(([id, item]) => {
+    const entry = day[id], s = entry.stats;
+    if (!s) return el("span", `${item.label}: ${entry.error ? "sem dados" : "a calcular…"}`, "muted");
+    const open = entry.result.open, live = prices[item.ws];
+    const value = s.net + (open && live ? open.qty * (live - entry.last) : 0);    // posição aberta ao preço de agora
+    net += value; trades += s.trades; wins += s.wins; costs += s.costs; ready++;
+    partial = partial || !s.complete;
+    oldest = Math.min(oldest, entry.at);
+    const node = el("span", `${item.label}: `);
+    node.append(el("b", money(value), sign(value)), ` (${s.trades}${open ? " + 1 aberto" : ""})${entry.error ? " · desatualizado" : ""}`);
+    return node;
+  });
+  const total = Object.keys(INSTRUMENTS).length, all = ready === total;
+  $("dayTotal").textContent = ready ? money(net) : "…";
+  $("dayTotal").className = "total " + (ready ? sign(net) : "");
+  $("daySummary").textContent = [all ? "" : `Parcial: ${ready} de ${total} instrumentos.`,
+    `${trades} trades fechados`, trades ? `acerto ${num(100 * wins / trades, 0)}%` : "", `custos ${num(costs)} €`,
+    ready && !trades && Math.abs(net) < 0.005 ? "o robô ficou em espera" : "",
+    partial ? "há instrumentos sem as 24 h completas" : "",
+    ready ? `histórico lido há ${Math.round((Date.now() - oldest) / 1000)} s` : ""].filter(Boolean).join(" · ");
+  $("dayRows").replaceChildren(...rows);
+}
+
 // ---------- tempo real ----------
 let socket = null, heard = 0, traded = 0;
 function connect() {
   if (socket) { socket.onclose = socket.onmessage = null; socket.close(); }
   const ws = socket = new WebSocket("wss://ws.kraken.com/v2");
   heard = Date.now();
-  ws.onopen = () => ws.send(JSON.stringify({method: "subscribe", params: {channel: "ohlc",
-    symbol: [...new Set(panels.map(p => INSTRUMENTS[p.id].ws))], interval: Number(state.interval)}}));
+  ws.onopen = () => {
+    const subscribe = params => ws.send(JSON.stringify({method: "subscribe", params}));
+    subscribe({channel: "ohlc", symbol: [...new Set(panels.map(p => INSTRUMENTS[p.id].ws))], interval: Number(state.interval)});
+    subscribe({channel: "ticker", symbol: Object.values(INSTRUMENTS).map(item => item.ws)});
+  };
   ws.onmessage = event => {
     heard = Date.now();                       // inclui o sinal de vida que a Kraken envia a cada segundo
     const message = JSON.parse(event.data);
+    if (message.channel === "ticker") for (const d of message.data) prices[d.symbol] = d.last;
     if (message.channel !== "ohlc") return;
     for (const d of message.data) for (const p of panels) {
       if (!p.candles || INSTRUMENTS[p.id].ws !== d.symbol || String(d.interval) !== state.interval) continue;
@@ -397,7 +461,9 @@ setInterval(() => {
   $("status").textContent = live ? `● AO VIVO${traded ? ` · último negócio recebido há ${Math.max(0, Math.round((Date.now() - traded) / 1000))} s` : ""}` : "○ A religar…";
   $("status").className = live ? "good" : "bad";
   if (silent > 12) connect();
+  drawDay();
 }, 1000);
+setInterval(() => { if (!document.hidden) refreshDay(); }, 60000);
 setInterval(() => panels.forEach(history), 30000);   // acerta velas sem negócios e falhas de ligação
 addEventListener("resize", () => panels.forEach(p => p.dirty = true));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { panels.forEach(history); connect(); } });
@@ -407,3 +473,4 @@ createPanel("ETH");
 toolbar();
 panels.forEach(reload);
 connect();
+refreshDay();

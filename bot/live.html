@@ -40,6 +40,7 @@ svg rect.tag.even{fill:var(--text)}svg rect.tag.target{fill:var(--good)}svg rect
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12.5px}
 th,td{text-align:right;padding:3px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}
 tbody.pick tr:not(:first-child){cursor:pointer}tbody.pick tr:not(:first-child):hover{background:var(--line)}tr.selected td{font-weight:700}
+.day{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline}.total{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -48,13 +49,18 @@ tbody.pick tr:not(:first-child){cursor:pointer}tbody.pick tr:not(:first-child):h
     <span class="muted">Preços reais da Kraken. Nenhuma ordem real é enviada. <a href="./">Carteira semanal</a></span></header>
   <section id="toolbar" aria-label="Definições"></section>
   <div class="muted" id="rule"></div>
+  <section aria-label="Resultado das últimas 24 horas">
+    <div class="day"><span><b>Robô automático · últimas 24 h · todos os instrumentos</b></span><span id="dayTotal" class="total">…</span><span id="daySummary" class="muted"></span></div>
+    <div class="day" id="dayRows"></div>
+    <div class="muted">Simulado, em velas de 5 min, com a comissão, o valor por trade e o capital escolhidos acima, aplicados a cada instrumento. Inclui posições abertas ao preço atual (sem o custo de as fechar). Tokens em dólares somados sem câmbio; ouro e ETFs têm pouca liquidez.</div>
+  </section>
   <div class="panels" id="panels"></div>
   <section class="muted">Como ler: ▲ compra e ▼ venda simuladas, com o resultado líquido em euros junto à venda. Ctrl + roda do rato sobre o gráfico, ou os botões ＋ e －: aproximar ou afastar. Arrastar: ver velas anteriores.
     A simulação usa as últimas 720 velas e decide só em velas fechadas. Taker executa à abertura da vela seguinte; maker é uma ordem limite que só conta se o preço a atravessar; o stop é sempre a mercado; se a mesma vela tocar no stop e no alvo, conta o stop.
     Filtro ATR: só compra se ATR 14 × 5 cobrir o custo de ida e volta. A maker 0,25% é hipotética: na Kraken Pro o escalão de entrada é 0,40% maker e 0,80% taker.
     A lista "melhor nestas velas" é escolhida a olhar para o passado e não prevê o futuro.</section>
 </main>
-<script src="sim.js?v=2"></script>
-<script src="live.js?v=2"></script>
+<script src="sim.js?v=3"></script>
+<script src="live.js?v=3"></script>
 </body>
 </html>

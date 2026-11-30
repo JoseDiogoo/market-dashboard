@@ -186,4 +186,15 @@ function adapt(candles, options, combos, {train = 360, block = 60, minTrades = 2
   return {...result, choices, current, start: Math.min(train, candles.length)};
 }
 
-if (typeof module !== "undefined") module.exports = {ema, rsi, atr, bollinger, indicators, simulate, adapt, breakEven, sides, STRATEGIES};
+// Resultado desde o instante `since`: variação da carteira (inclui a posição aberta, marcada ao último preço)
+// e os trades fechados nesse período. `complete` é falso se os dados não chegam até `since`.
+function pnlSince(result, candles, since) {
+  let base = 0;
+  while (base < candles.length - 1 && candles[base + 1].t <= since) base++;
+  const trades = result.trades.filter(t => candles[t.exit].t > since);
+  return {net: result.equity[result.equity.length - 1] - result.equity[base], trades: trades.length,
+    wins: trades.filter(t => t.net > 0).length, costs: trades.reduce((sum, t) => sum + t.costs, 0),
+    complete: candles[base].t <= since && base >= (result.start || 0)};
+}
+
+if (typeof module !== "undefined") module.exports = {ema, rsi, atr, bollinger, indicators, simulate, adapt, pnlSince, breakEven, sides, STRATEGIES};
