@@ -1,13 +1,40 @@
-// Página em direto: busca velas à Kraken, corre sim.js e desenha. Sempre textContent, nunca innerHTML com dados.
+// Página em direto: histórico por REST, atualizações ao segundo por WebSocket, simulação em sim.js.
+// Sempre textContent, nunca innerHTML com dados.
 "use strict";
 const INSTRUMENTS = {
-  XXBTZEUR: {name: "Bitcoin (BTC/EUR)", unit: "€"},
-  XETHZEUR: {name: "Ethereum (ETH/EUR)", unit: "€"},
-  PAXGEUR: {name: "Ouro: token PAXG/EUR", unit: "€"},
-  "SPYx/USD": {name: "ETF S&P 500: token SPYx", unit: "$", extra: "&asset_class=tokenized_asset"},
-  "QQQx/USD": {name: "ETF Nasdaq 100: token QQQx", unit: "$", extra: "&asset_class=tokenized_asset"},
-  "GLDx/USD": {name: "ETF de ouro: token GLDx", unit: "$", extra: "&asset_class=tokenized_asset"},
+  BTC: {label: "BTC", rest: "XXBTZEUR", ws: "BTC/EUR", unit: "€"},
+  ETH: {label: "ETH", rest: "XETHZEUR", ws: "ETH/EUR", unit: "€"},
+  OURO: {label: "Ouro", rest: "PAXGEUR", ws: "PAXG/EUR", unit: "€"},
+  SPY: {label: "S&P 500", rest: "SPYx/USD", ws: "SPYx/USD", unit: "$", extra: "&asset_class=tokenized_asset"},
+  QQQ: {label: "Nasdaq", rest: "QQQx/USD", ws: "QQQx/USD", unit: "$", extra: "&asset_class=tokenized_asset"},
+  GLD: {label: "ETF ouro", rest: "GLDx/USD", ws: "GLDx/USD", unit: "$", extra: "&asset_class=tokenized_asset"},
 };
+const FEES = {
+  taker: {label: "Taker 0,80%", mode: "taker", fee: 0.008, slippage: 0.001},
+  maker40: {label: "Maker 0,40%", mode: "maker", makerFee: 0.004, fee: 0.008, slippage: 0.001},
+  maker25: {label: "Maker 0,25%*", mode: "maker", makerFee: 0.0025, fee: 0.008, slippage: 0.001},
+};
+const FILTERS = {none: "Nenhum", atr: "ATR", ema: "EMA 200", any: "ATR ou EMA", both: "ATR e EMA"};
+const percent = list => Object.fromEntries(list.map(v => [v, v ? `${String(v).replace(".", ",")}%` : "Não"]));
+const COMBOS = Object.keys(STRATEGIES).flatMap(strategy => ["none", "atr", "ema"].flatMap(filter => EXIT_SETS().map(exit =>
+  ({strategy, filter, tp: exit[0] / 100, sl: exit[1] / 100, trail: exit[2] / 100, signalExit: exit[3]}))));
+function EXIT_SETS() { return [[0, 0, 0, true], [2, 1, 0, true], [3, 2, 0, false], [0, 0, 1, false]]; }   // TP %, SL %, trailing %, sai pelo sinal
+const NAMES = {ema: "EMA 9/21", rsi: "RSI", bb: "Bollinger"};
+const CHOICES = [
+  ["auto", "Modo", {1: "Automático", 0: "Manual"}],
+  ["interval", "Velas", {1: "1 min", 5: "5 min", 15: "15 min", 60: "1 h"}],
+  ["strategy", "Estratégia", {ema: "EMA 9/21", rsi: "RSI", bb: "Bollinger"}],
+  ["fees", "Comissão", Object.fromEntries(Object.entries(FEES).map(([k, v]) => [k, v.label]))],
+  ["filter", "Filtro", FILTERS],
+  ["tp", "Take-profit", percent([0, 1, 2, 3])],
+  ["sl", "Stop-loss", percent([0, 0.5, 1, 2])],
+  ["trail", "Trailing", percent([0, 0.5, 1, 2])],
+  ["signal", "Vender pelo sinal", {1: "Sim", 0: "Não"}],
+];
+const LAYERS = {emas: "EMAs 9/21", bands: "Bollinger", long: "EMA 200", rsi: "RSI"};
+const MANUAL = ["strategy", "filter", "tp", "sl", "trail", "signal"];
+const state = {auto: "1", interval: "1", strategy: "ema", fees: "taker", filter: "none", tp: "0", sl: "0", trail: "0", signal: "1",
+  emas: true, bands: false, long: false, rsi: false};
 const $ = id => document.getElementById(id);
 const panels = [];
 
@@ -23,67 +50,200 @@ function svgNode(tag, attrs = {}, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+function button(text, pressed, onClick) {
+  const b = el("button", text);
+  b.type = "button";
+  if (pressed !== null) b.setAttribute("aria-pressed", pressed);
+  b.addEventListener("click", onClick);
+  return b;
+}
 const num = (v, d = 2) => v.toLocaleString("pt-PT", {minimumFractionDigits: d, maximumFractionDigits: d});
 const money = v => (v > 0.00005 ? "+" : "") + num(v) + " €";
 const sign = v => v > 0.00005 ? "good" : v < -0.00005 ? "bad" : "";
 const clock = t => new Date(t * 1000).toLocaleString("pt-PT", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
-const settings = () => {
-  const value = (id, fallback) => { const v = parseFloat($(id).value); return Number.isFinite(v) && v >= 0 ? v : fallback; };
-  return {capital: value("capital", 200), stake: value("stake", 10), fee: value("fee", 0.8) / 100, slippage: value("slippage", 0.1) / 100};
-};
 
-function table(node, head, rows) {
-  node.replaceChildren();
-  for (const [i, row] of [head, ...rows].entries()) {
+// opções do simulador a partir das escolhas (com alterações opcionais, para comparar)
+function options(change = {}) {
+  const s = {...state, ...change}, positive = (id, fallback) => { const v = parseFloat($(id)?.value); return v > 0 ? v : fallback; };
+  return {capital: positive("capital", 200), stake: positive("stake", 10), ...FEES[s.fees], filter: s.filter,
+    tp: s.tp / 100, sl: s.sl / 100, trail: s.trail / 100, signalExit: String(s.signal) === "1"};
+}
+
+// ---------- barra de definições: tudo à vista ----------
+function toolbar() {
+  const bar = $("toolbar");
+  bar.replaceChildren();
+  const group = (title, buttons) => { const g = el("div", undefined, "group"), seg = el("div", undefined, "seg"); seg.append(...buttons); g.append(el("span", title), seg); bar.append(g); };
+  for (const [key, title, values] of CHOICES.filter(([key]) => state.auto === "0" || !MANUAL.includes(key)))
+    group(title, Object.entries(values).sort(([a], [b]) => key === "auto" || key === "signal" ? b - a : key === "tp" || key === "sl" || key === "trail" ? a - b : 0)
+      .map(([value, label]) => button(label, String(state[key]) === value, () => apply({[key]: value}))));
+  group("Mostrar no gráfico", Object.entries(LAYERS).map(([key, label]) => button(label, state[key], () => { state[key] = !state[key]; toolbar(); panels.forEach(p => p.dirty = true); })));
+  for (const [id, title, fallback] of [["stake", "€ por trade", 10], ["capital", "Capital €", 200]]) {
+    let input = money.inputs?.[id];
+    if (!input) {
+      money.inputs = money.inputs || {};
+      input = money.inputs[id] = el("input");
+      Object.assign(input, {id, type: "number", min: 1, value: fallback});
+      input.addEventListener("input", () => panels.forEach(p => recompute(p)));
+    }
+    const g = el("label", undefined, "group");
+    g.append(el("span", title), input);
+    bar.append(g);
+  }
+  $("rule").textContent = state.auto === "1"
+    ? "Automático: a cada 60 velas o sistema testa 36 combinações nas 360 velas anteriores, usa a que mais ganhou depois de custos e, se nenhuma ganhou, não negoceia. Os resultados mostrados são os das velas seguintes à escolha."
+    : STRATEGIES[state.strategy].rule;
+}
+
+function apply(change) {
+  const newInterval = change.interval !== undefined && change.interval !== state.interval;
+  for (const [key, value] of Object.entries(change)) state[key] = String(value);
+  toolbar();
+  if (newInterval) { panels.forEach(reload); connect(); } else panels.forEach(p => recompute(p));
+}
+
+// ---------- painéis ----------
+function createPanel(id) {
+  const p = {id, candles: null, count: 90, offset: 0, hover: null, drag: null, dirty: false, tick: 0};
+  const box = el("section"), head = el("div", undefined, "head");
+  p.chips = el("div", undefined, "seg"); p.price = el("div", "…", "price");
+  head.append(p.chips, p.price);
+  p.verdict = el("div", undefined, "verdict"); p.even = el("div", ""); p.note = el("div", "", "muted");
+  const zoom = el("div", undefined, "zoom");
+  const scale = factor => { p.count = Math.round(Math.max(20, Math.min(720, p.count * factor))); p.dirty = true; };
+  zoom.append(button("＋ aproximar", null, () => scale(0.7)), button("－ afastar", null, () => scale(1.4)),
+    button("Ir para agora", null, () => { p.offset = 0; p.count = 90; p.dirty = true; }));
+  p.main = svgNode("svg", {class: "priceChart", role: "img", "aria-label": "Preço e ordens simuladas"});
+  p.readout = el("div", "", "muted");
+  p.rsi = svgNode("svg", {class: "rsiChart", role: "img", "aria-label": "RSI 14"});
+  p.curve = svgNode("svg", {class: "equityChart", role: "img", "aria-label": "Curva de capital simulada"});
+  p.others = el("div", "", "muted"); p.rank = el("table"); p.rankNote = el("div", "", "muted"); p.trades = el("table");
+  const rankBody = el("tbody", undefined, "pick"), scroll = node => { const d = el("div", undefined, "scroll"); d.append(node); return d; };
+  p.rank.append(rankBody); p.rankBody = rankBody;
+  p.rankTitle = el("h2"); p.system = el("div", "", "system"); p.cache = new Map();
+  box.append(head, p.system, p.verdict, p.even, p.note, zoom, p.main, p.readout, p.rsi, p.rankTitle, scroll(p.rank), p.rankNote,
+    el("h2", "Curva de capital (azul: com custos · laranja: sem custos)"), p.curve, p.others,
+    el("h2", "Últimos trades simulados"), scroll(p.trades));
+
+  // só com Ctrl, para a roda continuar a deslocar a página
+  p.main.addEventListener("wheel", event => { if (!event.ctrlKey) return; event.preventDefault(); scale(event.deltaY > 0 ? 1.15 : 0.87); }, {passive: false});
+  p.main.addEventListener("pointerdown", event => { p.drag = {x: event.clientX, offset: p.offset}; p.main.setPointerCapture(event.pointerId); });
+  p.main.addEventListener("pointermove", event => {
+    const rect = p.main.getBoundingClientRect(), step = (rect.width - 72) / p.count;
+    if (p.drag) p.offset = Math.max(0, Math.round(p.drag.offset + (event.clientX - p.drag.x) / step));
+    p.hover = Math.floor((event.clientX - rect.left) / step);
+    p.dirty = true;
+  });
+  const release = () => { p.drag = null; };
+  p.main.addEventListener("pointerup", release);
+  p.main.addEventListener("pointercancel", release);
+  p.main.addEventListener("pointerleave", () => { p.hover = null; p.dirty = true; });
+  $("panels").append(box);
+  panels.push(p);
+}
+
+function chips(p) {
+  p.chips.replaceChildren(...Object.entries(INSTRUMENTS).map(([id, item]) => button(item.label, p.id === id, () => {
+    p.id = id; p.offset = 0; reload(p); connect();
+  })));
+}
+
+async function reload(p) {
+  p.candles = null; p.result = null; p.cache.clear(); chips(p); p.price.textContent = "…";
+  await history(p);
+}
+
+async function history(p) {
+  const id = p.id, interval = state.interval, item = INSTRUMENTS[id];
+  try {
+    const url = `https://api.kraken.com/0/public/OHLC?pair=${item.rest}&interval=${interval}${item.extra || ""}`;
+    const reply = await (await fetch(url, {cache: "no-store"})).json();
+    if (reply.error.length) throw new Error(reply.error.join(", "));
+    if (id !== p.id || interval !== state.interval) return;
+    const rows = Object.entries(reply.result).find(([name]) => name !== "last")[1];
+    const fresh = rows.map(r => ({t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[6])}));
+    const live = p.candles?.[p.candles.length - 1];
+    p.candles = fresh;
+    if (live) merge(p, live);                 // não voltar atrás em relação ao que o WebSocket já trouxe
+    recompute(p, true);
+  } catch (err) { p.note.textContent = `Sem histórico de ${item.label} (${err.message}). Nova tentativa dentro de segundos.`; }
+}
+
+// junta uma vela vinda do WebSocket; devolve true se começou uma vela nova
+function merge(p, candle) {
+  const last = p.candles[p.candles.length - 1];
+  if (candle.t > last.t) { p.candles.push(candle); if (p.candles.length > 720) p.candles.shift(); if (p.offset) p.offset++; return true; }
+  if (candle.t === last.t && candle.v >= last.v) p.candles[p.candles.length - 1] = candle;
+  return false;
+}
+
+function run(p) {
+  return state.auto === "1" ? adapt(p.candles, options(), COMBOS, {cache: p.cache}) : simulate(p.candles, state.strategy, options());
+}
+
+const describe = c => [NAMES[c.strategy], c.filter === "none" ? "" : "filtro " + FILTERS[c.filter],
+  c.tp ? `TP ${num(100 * c.tp, 0)}%` : "", c.sl ? `SL ${num(100 * c.sl, 0)}%` : "", c.trail ? `trailing ${num(100 * c.trail, 0)}%` : "",
+  c.signalExit ? "sai pelo sinal" : ""].filter(Boolean).join(" · ");
+
+function table(body, head, rows) {
+  body.replaceChildren(...[head, ...rows].map((row, i) => {
     const tr = el("tr", undefined, row.selected ? "selected" : "");
     for (const cell of row) tr.append(el(i ? "td" : "th", Array.isArray(cell) ? cell[0] : cell, Array.isArray(cell) ? cell[1] : ""));
-    node.append(tr);
-  }
+    if (row.apply) { tr.tabIndex = 0; tr.addEventListener("click", row.apply); tr.addEventListener("keydown", e => { if (e.key === "Enter") row.apply(); }); }
+    return tr;
+  }));
 }
 
-function createPanel(pair) {
-  const panel = {pair, candles: null, hover: null};
-  const box = el("section"), head = el("div", undefined, "head"), select = el("select");
-  select.setAttribute("aria-label", "Instrumento");
-  for (const [key, item] of Object.entries(INSTRUMENTS)) { const option = el("option", item.name); option.value = key; select.append(option); }
-  select.value = pair;
-  select.addEventListener("change", () => { panel.pair = select.value; panel.candles = null; panel.hover = null; load(panel); });
-  panel.price = el("div", "…", "price");
-  head.append(select, panel.price);
-  const legend = el("div", undefined, "muted");
-  for (const [cls, text] of [["key", "EMA 9"], ["key two", "EMA 21"], ["key three", "Bandas de Bollinger"]]) legend.append(el("span", "", cls), text);
-  legend.append("  · ▲ compra simulada ▼ venda simulada");
-  const chart = (cls, label) => { const s = svgNode("svg", {class: cls, role: "img", "aria-label": label}); return s; };
-  panel.main = chart("priceChart", "Velas, indicadores e ordens simuladas");
-  panel.readout = el("div", "", "muted");
-  panel.rsi = chart("rsiChart", "RSI 14");
-  panel.curve = chart("equityChart", "Curva de capital simulada");
-  const curveLegend = el("div", undefined, "muted");
-  curveLegend.append(el("span", "", "key"), "Com custos", el("span", "", "key two"), "Sem comissões nem slippage");
-  panel.tiles = el("div", undefined, "tiles");
-  panel.compare = el("table"); panel.trades = el("table"); panel.note = el("div", "", "muted");
-  const scroll = node => { const d = el("div", undefined, "scroll"); d.append(node); return d; };
-  box.append(head, panel.note, legend, panel.main, panel.readout, el("h2", "RSI 14"), panel.rsi, el("h2", "Curva de capital"), curveLegend, panel.curve,
-    panel.tiles, el("h2", "As três estratégias neste período"), scroll(panel.compare), el("h2", "Últimos trades simulados"), scroll(panel.trades));
-  const point = event => {
-    const x = event.clientX - panel.main.getBoundingClientRect().left;
-    panel.hover = Math.floor(x / (panel.main.clientWidth - 66) * panel.shown);
-    draw(panel);
-  };
-  panel.main.addEventListener("pointermove", point);
-  panel.main.addEventListener("pointerdown", point);
-  panel.main.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") { panel.hover = null; draw(panel); } });
-  $("panels").append(box);
-  panels.push(panel);
+function recompute(p, keepChoices) {
+  if (!p.candles) return;
+  if (!keepChoices) p.cache.clear();          // mudaram as definições: as escolhas têm de ser refeitas
+  p.result = run(p);
+  if (state.auto === "1") choices(p); else rank(p);
+  p.others.textContent = state.auto === "1" ? "" : "Mesmas definições com outras comissões: " + Object.entries(FEES).map(([key, f]) =>
+    `${f.label} ${money(simulate(p.candles, state.strategy, options({fees: key})).net)}`).join(" · ");
+  p.dirty = true;
 }
 
-// eixos, grelha e linhas partilhados pelos três gráficos
+function choices(p) {
+  const r = p.result, all = p.candles, now = r.current;
+  p.system.className = "system";
+  p.system.replaceChildren(el("b", now ? "Sistema agora: a negociar" : "Sistema agora: em espera"),
+    el("div", now ? `${describe(now.cfg)} (nas 360 velas anteriores: ${money(now.net)} em ${now.trades} trades)`
+      : all.length <= r.start ? "Sem velas suficientes para escolher."
+      : "Nenhuma das 36 combinações deu lucro depois de custos nas 360 velas anteriores. Ficar parado perde menos.", "muted"));
+  p.rankTitle.textContent = "O que o sistema escolheu em cada bloco";
+  table(p.rankBody, ["Desde", "Escolha", "No treino", "Resultado real no bloco"], r.choices.map((choice, i) => {
+    const to = r.choices[i + 1]?.from ?? all.length;
+    const inside = r.trades.filter(t => t.entry > choice.from && t.entry <= to), net = inside.reduce((sum, t) => sum + t.net, 0);
+    return [clock(all[choice.from].t), choice.best ? describe(choice.best.cfg) : "não negociar", choice.best ? money(choice.best.net) : "—",
+      [inside.length ? `${money(net)} (${inside.length})` : "—", sign(net)]];
+  }).slice(-5).reverse());
+  p.rankNote.textContent = "";
+}
+
+// manual: compara combinações com as comissões escolhidas
+function rank(p) {
+  p.system.replaceChildren(); p.system.className = "";
+  const combos = COMBOS.map(cfg => ({cfg, r: simulate(p.candles, cfg.strategy, {...options(), ...cfg})})).filter(c => c.r.trades.length);
+  combos.sort((a, b) => b.r.net - a.r.net);
+  p.rankTitle.textContent = "O que resultou melhor nestas velas (clica numa linha para aplicar)";
+  table(p.rankBody, ["Combinação", "Trades", "Acerto", "Líquido"], combos.slice(0, 4).map(({cfg, r}) => {
+    const row = [describe(cfg), String(r.trades.length), num(100 * r.wins / r.trades.length, 0) + "%", [money(r.net), sign(r.net)]];
+    row.apply = () => apply({strategy: cfg.strategy, filter: cfg.filter, tp: 100 * cfg.tp, sl: 100 * cfg.sl, trail: 100 * cfg.trail, signal: cfg.signalExit ? 1 : 0});
+    return row;
+  }));
+  p.rankNote.textContent = !combos.length ? "Nenhuma combinação fez trades neste período."
+    : combos[0].r.net <= 0 ? `Nenhuma das ${combos.length} combinações com trades deu lucro: não negociar (0,00 €) foi melhor.`
+    : `${combos.filter(c => c.r.net > 0).length} de ${combos.length} combinações deram lucro nestas velas (escolhidas a olhar para o passado).`;
+}
+
+// ---------- desenho ----------
 function frame(svg, low, high, marks, format) {
-  const width = svg.clientWidth || 600, height = svg.clientHeight || 120, plot = width - 66;
-  const Y = v => 6 + (high - v) / ((high - low) || 1) * (height - 22);
+  const width = svg.clientWidth || 600, height = svg.clientHeight || 120, plot = width - 72;
+  const Y = v => 8 + (high - v) / ((high - low) || 1) * (height - 26);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const out = [];
-  for (const v of marks) out.push(svgNode("line", {x1: 0, x2: plot, y1: Y(v), y2: Y(v), class: "grid"}), svgNode("text", {x: plot + 5, y: Y(v) + 4}, format(v)));
+  for (const v of marks) out.push(svgNode("line", {x1: 0, x2: plot, y1: Y(v), y2: Y(v), class: "grid"}), svgNode("text", {x: plot + 6, y: Y(v) + 4}, format(v)));
   return {width, height, plot, Y, out};
 }
 function path(values, X, Y, cls) {
@@ -93,121 +253,157 @@ function path(values, X, Y, cls) {
 }
 const steps = (low, high, n) => Array.from({length: n + 1}, (_, i) => low + (high - low) * i / n);
 
-function draw(panel) {
-  if (!panel.candles) return;
-  const key = $("strategy").value, options = settings(), result = panel.results[key], x = result.indicators;
-  const all = panel.candles, shown = Math.min(Number($("visible").value), all.length), from = all.length - shown;
-  const k = all.slice(from), unit = INSTRUMENTS[panel.pair].unit;
-  panel.shown = shown;
-  const at = panel.hover === null ? null : Math.max(0, Math.min(shown - 1, panel.hover));
+function draw(p) {
+  const result = p.result, all = p.candles;
+  if (!all || !result) return;
+  const x = result.indicators, unit = INSTRUMENTS[p.id].unit;
+  const shown = Math.min(p.count, all.length);
+  p.offset = Math.min(p.offset, all.length - shown);
+  const from = all.length - shown - p.offset, k = all.slice(from, from + shown), cut = values => values.slice(from, from + shown);
+  const at = p.hover === null || p.hover < 0 || p.hover >= shown ? null : p.hover;
+  const last = all[all.length - 1], now = last.c, open = result.open, even = open ? open.breakEven : now * (1 + result.needed);
 
-  // preço
-  const bands = x.bands.slice(from);
-  let low = Math.min(...k.map(c => c.l), ...bands.filter(Boolean).map(b => b.low));
-  let high = Math.max(...k.map(c => c.h), ...bands.filter(Boolean).map(b => b.high));
+  const bands = state.bands ? cut(x.bands) : [];
+  let low = Math.min(...k.map(c => c.l), ...bands.filter(Boolean).map(b => b.low)), high = Math.max(...k.map(c => c.h), ...bands.filter(Boolean).map(b => b.high));
+  // o break-even entra na escala se não esmagar as velas
+  const span = high - low || high * 0.001;
+  if (p.offset === 0) for (const v of [even, open?.target, open?.stop]) if (v && v < high + span && v > low - span) { high = Math.max(high, v); low = Math.min(low, v); }
   const pad = (high - low) * 0.08 || high * 0.001; low -= pad; high += pad;
-  const digits = high >= 10000 ? 0 : 2;
-  const main = frame(panel.main, low, high, steps(low, high, 5), v => num(v, digits));
-  const step = main.plot / shown, X = i => (i + 0.5) * step, body = Math.max(1, step * 0.65);
+  const digits = high >= 10000 ? 1 : 2;
+  const main = frame(p.main, low, high, steps(low, high, 5), v => num(v, digits));
+  const step = main.plot / shown, X = i => (i + 0.5) * step, body = Math.max(1, step * 0.7);
   k.forEach((c, i) => {
     const cls = c.c >= c.o ? "up" : "down", top = main.Y(Math.max(c.o, c.c)), bottom = main.Y(Math.min(c.o, c.c));
-    main.out.push(svgNode("line", {x1: X(i), x2: X(i), y1: main.Y(c.h), y2: top, class: cls}), svgNode("line", {x1: X(i), x2: X(i), y1: bottom, y2: main.Y(c.l), class: cls}),
+    main.out.push(svgNode("line", {x1: X(i), x2: X(i), y1: main.Y(c.h), y2: main.Y(c.l), class: cls}),
       svgNode("rect", {x: X(i) - body / 2, y: top, width: body, height: Math.max(1, bottom - top), class: cls}));
   });
-  main.out.push(path(bands.map(b => b && b.high), X, main.Y, "band"), path(bands.map(b => b && b.low), X, main.Y, "band"),
-    path(x.fast.slice(from), X, main.Y, ""), path(x.slow.slice(from), X, main.Y, "two"));
-  const marker = (i, buy, label) => {
-    const px = X(i), py = buy ? main.Y(k[i].l) + 5 : main.Y(k[i].h) - 5, d = buy ? 1 : -1;
-    const node = svgNode("path", {d: `M${px},${py} l6,${d * 10} h-12 z`, class: "mark " + (buy ? "buy" : "sell")});
-    node.append(svgNode("title", {}, label));
-    return node;
+  if (state.bands) main.out.push(path(bands.map(b => b && b.high), X, main.Y, "band"), path(bands.map(b => b && b.low), X, main.Y, "band"));
+  if (state.emas) main.out.push(path(cut(x.fast), X, main.Y, ""), path(cut(x.slow), X, main.Y, "two"));
+  if (state.long) main.out.push(path(cut(x.long), X, main.Y, "long"));
+
+  const visible = i => i >= from && i < from + shown;
+  const marker = (i, buy) => {
+    const px = X(i - from), py = buy ? main.Y(all[i].l) + 6 : main.Y(all[i].h) - 6, d = buy ? 1 : -1;
+    main.out.push(svgNode("path", {d: `M${px},${py} l7,${d * 12} h-14 z`, class: "mark " + (buy ? "buy" : "sell")}));
+    return py;
   };
   const orders = [];
   for (const t of result.trades) {
-    orders.push([t.entry, true, `Compra a ${num(t.buy)} ${unit}`], [t.exit, false, `Venda a ${num(t.sell)} ${unit}, resultado ${money(t.net)}`]);
-    if (t.entry >= from) main.out.push(svgNode("line", {x1: X(t.entry - from), x2: X(t.exit - from), y1: main.Y(t.buy), y2: main.Y(t.sell), class: "link"}));
+    orders.push([t.entry, `compra a ${num(t.buy)}`], [t.exit, `venda a ${num(t.sell)} (${t.reason}) ${money(t.net)}`]);
+    if (visible(t.entry) && visible(t.exit)) main.out.push(svgNode("line", {x1: X(t.entry - from), x2: X(t.exit - from), y1: main.Y(t.buy), y2: main.Y(t.sell), class: "link " + (t.net > 0 ? "good" : "bad")}));
+    if (visible(t.entry)) marker(t.entry, true);
+    if (visible(t.exit)) {
+      const py = marker(t.exit, false);
+      if (shown <= 180) main.out.push(svgNode("text", {x: X(t.exit - from), y: Math.max(10, py - 15), "text-anchor": "middle", class: "result " + (t.net > 0 ? "good" : "bad")}, money(t.net)));
+    }
   }
-  if (result.open) orders.push([result.open.entry, true, `Compra a ${num(result.open.price)} ${unit} (posição aberta)`]);
-  for (const [i, buy, label] of orders) if (i >= from) main.out.push(marker(i - from, buy, label));
+  if (open) { orders.push([open.entry, `compra a ${num(open.price)} (aberta)`]); if (visible(open.entry)) marker(open.entry, true); }
+
+  // linhas de preço com etiqueta no eixo
+  const used = [];
+  for (const [value, cls, label] of [[p.offset ? null : now, "now", ""], [even, "even", "Break-even"], [open?.target, "target", "Take-profit"], [open?.stop, "stop", "Stop"]]) {
+    if (!value) continue;
+    const inside = value >= low && value <= high;
+    let y = inside ? main.Y(value) : value > high ? 10 : main.height - 28;
+    if (inside) main.out.push(svgNode("line", {x1: 0, x2: main.plot, y1: y, y2: y, class: "level " + cls}));
+    while (used.some(u => Math.abs(u - y) < 15)) y += 15;
+    used.push(y);
+    main.out.push(svgNode("rect", {x: main.plot + 1, y: y - 8, width: 70, height: 15, rx: 3, class: "tag " + cls}),
+      svgNode("text", {x: main.plot + 5, y: y + 3, class: "tag"}, num(value, digits)));
+    if (label) main.out.push(svgNode("text", {x: 4, y: y - 4}, label + (inside ? "" : value > high ? " ↑" : " ↓")));
+  }
   for (const [i, anchor, px] of [[0, "start", 0], [Math.floor(shown / 2), "middle", X(Math.floor(shown / 2))], [shown - 1, "end", main.plot]])
-    main.out.push(svgNode("text", {x: px, y: main.height - 3, "text-anchor": anchor}, clock(k[i].t)));
-  if (at !== null) main.out.push(svgNode("line", {x1: X(at), x2: X(at), y1: 0, y2: main.height - 16, class: "cross"}));
-  panel.main.replaceChildren(...main.out);
-  const i = at ?? shown - 1, c = k[i], full = from + i, show = (v, d = digits) => v === null ? "—" : num(v, d);
-  panel.readout.textContent = `${clock(c.t)} · A ${num(c.o)} · Máx ${num(c.h)} · Mín ${num(c.l)} · ${at === null ? "Agora" : "F"} ${num(c.c)} ${unit} · EMA9 ${show(x.fast[full], 2)} · EMA21 ${show(x.slow[full], 2)} · RSI ${show(x.rsi[full], 1)}`
-    + orders.filter(o => o[0] === full).map(o => " · " + o[2]).join("");
-  panel.price.textContent = `${num(all[all.length - 1].c)} ${unit}`;
+    main.out.push(svgNode("text", {x: px, y: main.height - 4, "text-anchor": anchor}, clock(k[i].t)));
+  if (result.start !== undefined && visible(result.start))
+    main.out.push(svgNode("line", {x1: X(result.start - from), x2: X(result.start - from), y1: 0, y2: main.height - 18, class: "cross"}),
+      svgNode("text", {x: X(result.start - from) + 4, y: 12}, "início das decisões automáticas"));
+  if (at !== null) main.out.push(svgNode("line", {x1: X(at), x2: X(at), y1: 0, y2: main.height - 18, class: "cross"}));
+  p.main.replaceChildren(...main.out);
+  const c = k[at ?? shown - 1], full = from + (at ?? shown - 1);
+  p.readout.textContent = `${clock(c.t)} · abertura ${num(c.o)} · máx ${num(c.h)} · mín ${num(c.l)} · fecho ${num(c.c)} ${unit} · RSI ${x.rsi[full] === null ? "—" : num(x.rsi[full], 0)}`
+    + orders.filter(o => o[0] === full).map(o => " · " + o[1]).join("");
 
-  // RSI
-  const r = frame(panel.rsi, 0, 100, [30, 55, 70], v => String(v));
-  r.out.push(path(x.rsi.slice(from), X, r.Y, ""));
-  if (at !== null) r.out.push(svgNode("line", {x1: X(at), x2: X(at), y1: 0, y2: r.height, class: "cross"}));
-  panel.rsi.replaceChildren(...r.out);
+  p.rsi.style.display = state.rsi ? "" : "none";
+  if (state.rsi) {
+    const r = frame(p.rsi, 0, 100, [30, 55, 70], v => String(v));
+    r.out.push(path(cut(x.rsi), X, r.Y, ""));
+    p.rsi.replaceChildren(...r.out);
+  }
 
-  // capital (todas as velas)
+  // cabeçalho
+  p.price.textContent = `${num(now)} ${unit}`;
+  const n = result.trades.length;
+  p.verdict.replaceChildren(...[
+    ["Resultado", money(result.net), sign(result.net)], ["Trades", String(n) + (open ? " + 1 aberto" : ""), ""],
+    ["Acerto", n ? num(100 * result.wins / n, 0) + "%" : "—", ""], ["Custos", num(result.costs) + " €", ""],
+    ["Sem custos", money(result.grossTotal), sign(result.grossTotal)], ["Pior queda", num(100 * result.drawdown) + "%", ""],
+  ].map(([label, value, cls]) => { const d = el("div"); d.append(el("div", label, "muted"), el("b", value, cls)); return d; }));
+  p.even.replaceChildren(el("span", open ? "Posição aberta · Break-even " : "Break-even de uma compra agora "), el("b", `${num(even)} ${unit}`),
+    el("span", open ? (now >= even ? " · já cobre os custos" : ` · falta subir ${num(100 * (even / now - 1))}%`) : ` · tem de subir ${num(100 * result.needed)}%`, open ? (now >= even ? "good" : "bad") : ""));
+  const quiet = all.filter(c => c.v === 0).length / all.length;
+  p.note.textContent = [result.blocked ? `${result.blocked} compras bloqueadas pelo filtro.` : "",
+    FEES[state.fees].mode === "maker" && result.missed ? `${result.missed} ordens limite não executadas.` : "",
+    quiet > 0.2 ? `Pouco líquido: ${num(100 * quiet, 0)}% das velas sem negócios; o preço pode ficar parado e a simulação é otimista.` : "",
+    unit === "$" ? "Cotado em dólares; o resultado ignora o câmbio." : ""].filter(Boolean).join(" ");
+
   let min = Math.min(...result.equity, ...result.gross), max = Math.max(...result.equity, ...result.gross);
   const room = Math.max((max - min) * 0.1, 0.05); min -= room; max += room;
-  const eq = frame(panel.curve, min, max, steps(min, max, 3), v => num(v));
-  const wide = j => j * eq.plot / Math.max(all.length - 1, 1);
-  eq.out.push(path(result.gross, wide, eq.Y, "two"), path(result.equity, wide, eq.Y, ""),
-    svgNode("text", {x: 0, y: eq.height - 3}, clock(all[0].t)), svgNode("text", {x: eq.plot, y: eq.height - 3, "text-anchor": "end"}, "agora"));
-  panel.curve.replaceChildren(...eq.out);
+  const eq = frame(p.curve, min, max, steps(min, max, 2), v => num(v));
+  const wide = j => j * eq.plot / Math.max(result.equity.length - 1, 1);
+  eq.out.push(path(result.gross, wide, eq.Y, "two"), path(result.equity, wide, eq.Y, ""));
+  p.curve.replaceChildren(...eq.out);
 
-  // números
-  const n = result.trades.length, rate = w => n ? num(100 * w / n, 0) + "%" : "—";
-  panel.tiles.replaceChildren(...[
-    ["Resultado líquido", money(result.net), `${num(100 * result.net / (options.capital || 1))}% do capital`, sign(result.net)],
-    ["Trades fechados", String(n), result.open ? "1 posição aberta" : "sem posição aberta", ""],
-    ["Taxa de acerto", rate(result.wins), `sem custos seria ${rate(result.grossWins)}`, ""],
-    ["Resultado sem custos", money(result.grossTotal), "trades fechados", sign(result.grossTotal)],
-    ["Comissões + slippage", num(result.costs) + " €", `cada trade precisa de subir ${num(100 * breakEven(options.fee, options.slippage))}%`, ""],
-    ["Pior queda", num(100 * result.drawdown) + "%", "da curva com custos", ""],
-  ].map(([label, big, small, cls]) => { const d = el("div"); d.append(el("span", label, "muted"), el("b", big, cls), el("span", small, "muted")); return d; }));
-  table(panel.compare, ["Estratégia", "Trades", "Acerto", "Sem custos", "Custos", "Líquido"], Object.entries(STRATEGIES).map(([id, s]) => {
-    const q = panel.results[id], m = q.trades.length;
-    const row = [s.name, String(m), m ? num(100 * q.wins / m, 0) + "%" : "—", [money(q.grossTotal), sign(q.grossTotal)], num(q.costs) + " €", [money(q.net), sign(q.net)]];
-    row.selected = id === key;
-    return row;
+  const rows = result.trades.slice(-5).reverse().map(t => [clock(all[t.entry].t), clock(all[t.exit].t), num(t.buy), num(t.breakEven), num(t.sell), t.reason, [money(t.net), sign(t.net)]]);
+  p.trades.replaceChildren(...[["Entrada", "Saída", "Compra", "Break-even", "Venda", "Motivo", "Líquido"], ...rows].map((row, i) => {
+    const tr = el("tr");
+    for (const cell of row) tr.append(el(i ? "td" : "th", Array.isArray(cell) ? cell[0] : cell, Array.isArray(cell) ? cell[1] : ""));
+    return tr;
   }));
-  table(panel.trades, ["Entrada", "Saída", "Compra", "Venda", "Sem custos", "Líquido"], result.trades.slice(-8).reverse().map(t =>
-    [clock(all[t.entry].t), clock(all[t.exit].t), num(t.buy), num(t.sell), [money(t.gross), sign(t.gross)], [money(t.net), sign(t.net)]]));
-
-  const quiet = all.filter(c => c.v === 0).length / all.length;
-  panel.note.textContent = `Período: ${clock(all[0].t)} a ${clock(all[all.length - 1].t)}.`
-    + (quiet > 0.2 ? ` Atenção: ${num(100 * quiet, 0)}% das velas não tiveram negócios (mercado pouco líquido); a simulação é otimista.` : "")
-    + (unit === "$" ? " Cotado em dólares: o resultado em euros ignora o câmbio." : "");
 }
 
-function compute(panel) {
-  if (!panel.candles) return;
-  panel.results = Object.fromEntries(Object.keys(STRATEGIES).map(id => [id, simulate(panel.candles, id, settings())]));
-  draw(panel);
+// ---------- tempo real ----------
+let socket = null, heard = 0, traded = 0;
+function connect() {
+  if (socket) { socket.onclose = socket.onmessage = null; socket.close(); }
+  const ws = socket = new WebSocket("wss://ws.kraken.com/v2");
+  heard = Date.now();
+  ws.onopen = () => ws.send(JSON.stringify({method: "subscribe", params: {channel: "ohlc",
+    symbol: [...new Set(panels.map(p => INSTRUMENTS[p.id].ws))], interval: Number(state.interval)}}));
+  ws.onmessage = event => {
+    heard = Date.now();                       // inclui o sinal de vida que a Kraken envia a cada segundo
+    const message = JSON.parse(event.data);
+    if (message.channel !== "ohlc") return;
+    for (const d of message.data) for (const p of panels) {
+      if (!p.candles || INSTRUMENTS[p.id].ws !== d.symbol || String(d.interval) !== state.interval) continue;
+      const started = merge(p, {t: Math.floor(Date.parse(d.interval_begin) / 1000), o: d.open, h: d.high, l: d.low, c: d.close, v: d.volume});
+      if (message.type === "update") traded = Date.now();
+      if (started) recompute(p, true);        // fechou uma vela: nova decisão
+      else p.tick++;
+    }
+  };
+  ws.onclose = () => setTimeout(() => { if (socket === ws) connect(); }, 2000);
 }
 
-async function load(panel) {
-  const pair = panel.pair, interval = $("interval").value, item = INSTRUMENTS[pair];
-  try {
-    const url = `https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${interval}${item.extra || ""}`;
-    const reply = await (await fetch(url, {cache: "no-store"})).json();
-    if (reply.error.length) throw new Error(reply.error.join(", "));
-    if (pair !== panel.pair || interval !== $("interval").value) return;      // mudou entretanto
-    const rows = Object.entries(reply.result).find(([name]) => name !== "last")[1];
-    panel.candles = rows.map(r => ({t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[6])}));
-    compute(panel);
-    $("error").textContent = "";
-  } catch (err) { $("error").textContent = `Sem dados de ${item.name} (${err.message}). Nova tentativa dentro de segundos.`; }
-}
+// desenha no máximo 5 vezes por segundo
+setInterval(() => {
+  for (const p of panels) {
+    if (!p.candles) continue;
+    if (p.tick) { p.tick = 0; p.result = run(p); p.dirty = true; }
+    if (p.dirty) { p.dirty = false; draw(p); }
+  }
+}, 200);
+setInterval(() => {
+  const silent = (Date.now() - heard) / 1000, live = socket?.readyState === 1 && silent < 5;
+  $("status").textContent = live ? `● AO VIVO${traded ? ` · último negócio recebido há ${Math.max(0, Math.round((Date.now() - traded) / 1000))} s` : ""}` : "○ A religar…";
+  $("status").className = live ? "good" : "bad";
+  if (silent > 12) connect();
+}, 1000);
+setInterval(() => panels.forEach(history), 30000);   // acerta velas sem negócios e falhas de ligação
+addEventListener("resize", () => panels.forEach(p => p.dirty = true));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { panels.forEach(history); connect(); } });
 
-for (const [id, s] of Object.entries(STRATEGIES)) { const option = el("option", s.name); option.value = id; $("strategy").append(option); }
-const describe = () => { $("rule").textContent = STRATEGIES[$("strategy").value].rule; };
-describe();
-$("strategy").addEventListener("change", () => { describe(); panels.forEach(draw); });
-$("visible").addEventListener("change", () => panels.forEach(p => { p.hover = null; draw(p); }));
-for (const id of ["capital", "stake", "fee", "slippage"]) $(id).addEventListener("input", () => panels.forEach(compute));
-$("interval").addEventListener("change", () => panels.forEach(p => { p.candles = null; p.hover = null; load(p); }));
-addEventListener("resize", () => panels.forEach(draw));
-createPanel("XXBTZEUR");
-createPanel("XETHZEUR");
-panels.forEach(load);
-setInterval(() => { if (!document.hidden) panels.forEach(load); }, 10000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) panels.forEach(load); });
+createPanel("BTC");
+createPanel("ETH");
+toolbar();
+panels.forEach(reload);
+connect();
