@@ -1,0 +1,35 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    environment:
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?defina DASHBOARD_PASSWORD no .env}
+      INITIAL_CAPITAL: ${INITIAL_CAPITAL:-10000}
+      FEE_RATE: ${FEE_RATE:-0.008}
+      SLIPPAGE: ${SLIPPAGE:-0.001}
+      EXEC_TIME_UTC: ${EXEC_TIME_UTC:-23:50}
+      COOKIE_SECURE: "1"
+      TRUST_PROXY: "1"
+    volumes: [bot-data:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 100m
+    logging: &logging
+      options: {max-size: "5m", max-file: "3"}
+
+  caddy:            # HTTPS automático (Let's Encrypt); o bot não tem portas publicadas
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?defina DOMAIN no .env} --to bot:8000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy-data:/data, caddy-config:/config]
+    depends_on: [bot]
+    mem_limit: 64m
+    logging: *logging
+
+volumes:
+  bot-data:
+  caddy-data:
+  caddy-config:

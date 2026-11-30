@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block head %}<meta http-equiv="refresh" content="120">{% endblock %}
+{% macro eur(v) %}{{ "{:,.2f}".format(v).replace(",", " ") }} €{% endmacro %}
+{% macro pct(v) %}{{ "%.1f"|format(v * 100) }}%{% endmacro %}
+{% block body %}
+<header>
+  <div>
+    <h1>Paper trading BTC + ETH</h1>
+    <div class="muted">Simulação. Não há dinheiro nem ordens reais. {{ now.strftime("%d/%m/%Y %H:%M") }} UTC</div>
+  </div>
+  <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="ghost">Sair</button>
+  </form>
+</header>
+
+{% for message in get_flashed_messages() %}<section class="notice" role="status">{{ message }}</section>{% endfor %}
+{% if stale %}<section class="alert" role="alert"><b>O agendador não completa um ciclo há mais de 15 minutos.</b> Último: {{ last_tick or "nunca" }}. Ver eventos em baixo.</section>{% endif %}
+
+<section>
+  <h2>Controlo: <span class="{{ 'good' if active else 'bad' }}">{{ "ATIVO" if active else "EM PAUSA" }}</span></h2>
+  <p class="muted">Próxima execução: {{ next_run.strftime("%d/%m %H:%M") }} UTC{% if not active %} (não executa enquanto estiver em pausa){% endif %}</p>
+  <div class="grid">
+    <form method="post" action="{{ url_for('set_active') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="value" value="{{ 0 if active else 1 }}">
+      <button>{{ "Pausar" if active else "Ativar paper trading" }}</button>
+    </form>
+    <form method="post" action="{{ url_for('force') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label><input type="checkbox" name="confirm" value="1" required> Confirmo (fora do calendário)</label>
+      <button class="ghost" {{ "disabled" if not active }}>Forçar rebalanceamento agora</button>
+    </form>
+  </div>
+</section>
+
+<section class="grid">
+  <div><div class="muted">Valor da carteira ({{ source }})</div><div class="big">{{ eur(total) }}</div></div>
+  <div><div class="muted">Lucro / prejuízo</div><div class="big {{ 'good' if stats.pnl >= 0 else 'bad' }}">{{ eur(stats.pnl) }}</div><div class="muted">{{ pct(stats['return']) }}</div></div>
+  <div><div class="muted">Drawdown atual / máximo</div><div class="big">{{ pct(stats.drawdown) }}</div><div class="muted">máx. {{ pct(stats.max_drawdown) }}</div></div>
+  <div><div class="muted">Comissões + spread/slippage</div><div class="big">{{ eur(stats.fees + stats.slippage) }}</div><div class="muted">{{ eur(stats.fees) }} + {{ eur(stats.slippage) }}</div></div>
+  <div><div class="muted">Imposto estimado (aprox.)</div><div class="big">{{ eur(stats.tax) }}</div><div class="muted">não deduzido do saldo</div></div>
+  <div><div class="muted">Sharpe / volatilidade</div><div class="big">{{ "%.2f"|format(stats.sharpe) if stats.sharpe is not none else "—" }}</div><div class="muted">{{ pct(stats.vol) if stats.vol is not none else "mínimo 30 dias" }} ({{ stats.days }} dias)</div></div>
+</section>
+
+<section class="scroll">
+  <h2>Alocação</h2>
+  <table><tr><th>Ativo</th><th>Quantidade</th><th>Valor</th><th>Peso</th></tr>
+  {% for asset in ["BTC", "ETH"] %}
+    <tr><td>{{ asset }}</td><td>{{ "%.8f"|format(held[asset]) }}</td><td>{{ eur(values[asset]) }}</td><td>{{ pct(values[asset] / total if total else 0) }}</td></tr>
+  {% endfor %}
+    <tr><td>Cash EUR</td><td></td><td>{{ eur(cash) }}</td><td>{{ pct(cash / total if total else 0) }}</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Evolução do capital</h2>
+  <svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Curva de capital"><polyline points="{{ equity_points }}"/></svg>
+  <div class="muted">mín. {{ eur(stats.series|min) }} · máx. {{ eur(stats.series|max) }}</div>
+  <h2 style="margin-top:16px">Drawdown</h2>
+  <svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label="Drawdown"><polyline points="{{ drawdown_points }}" style="stroke:var(--bad)"/></svg>
+  <div class="muted">pior: {{ pct(stats.max_drawdown) }} · pontos diários ao fecho UTC, último ao preço atual</div>
+</section>
+
+<section class="scroll">
+  <h2>Sinal semanal{% if signal %} (fecho de domingo {{ signal.date }}){% endif %}</h2>
+  {% if signal %}
+  <table><tr><th>Ativo</th><th>Fecho</th><th>30d</th><th>90d</th><th>365d</th><th>Vol. 60d</th><th>Peso alvo</th></tr>
+  {% for asset, s in signal.assets.items() %}
+    <tr><td>{{ asset }}</td><td>{{ eur(s.close) }}</td>
+    {% for n in ["30", "90", "365"] %}<td class="{{ 'good' if s.trends[n] else 'bad' }}">{{ "▲ sobe" if s.trends[n] else "▼ desce" }}</td>{% endfor %}
+    <td>{{ pct(s.vol) }}</td><td>{{ pct(s.weight) }}</td></tr>
+  {% endfor %}
+    <tr><td>Cash</td><td colspan="5"></td><td>{{ pct(signal.cash_weight) }}</td></tr>
+  </table>
+  {% else %}<p class="muted">Ainda sem sinal.</p>{% endif %}
+</section>
+
+<section class="scroll">
+  <h2>Últimas ordens simuladas</h2>
+  {% if orders %}
+  <table><tr><th>Data (UTC)</th><th>Ordem</th><th>Quantidade</th><th>Preço exec.</th><th>Valor</th><th>Comissão ({{ pct(fee) }})</th><th>Spread + slippage</th><th>Ganho &lt;365d</th><th>Ganho ≥365d</th><th>Origem</th></tr>
+  {% for o in orders %}
+    <tr><td>{{ o.ts[:16].replace("T", " ") }}</td><td>{{ o.side }} {{ o.asset }}</td><td>{{ "%.8f"|format(o.qty) }}</td><td>{{ eur(o.price) }}</td><td>{{ eur(o.notional) }}</td><td>{{ eur(o.fee) }}</td><td>{{ eur(o.spread_slippage) }}</td><td>{{ eur(o.gain_taxable) }}</td><td>{{ eur(o.gain_exempt) }}</td><td>{{ o.reason }}</td></tr>
+  {% endfor %}
+  </table>
+  {% else %}<p class="muted">Sem ordens ainda.</p>{% endif %}
+</section>
+
+<section>
+  <h2>Eventos</h2>
+  {% for e in events %}<div class="muted">{{ e.ts[:16].replace("T", " ") }} · {{ e.message }}</div>{% else %}<p class="muted">Sem eventos.</p>{% endfor %}
+</section>
+{% endblock %}

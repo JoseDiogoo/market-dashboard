@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://api.kraken.com https://raw.githubusercontent.com; base-uri 'none'">
+<title>Paper trading</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--text:#17202a;--muted:#5f6b7a;--line:#dde2e8;--accent:#2563eb;--good:#15803d;--bad:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--text:#e6e9ee;--muted:#9aa5b4;--line:#2a313c;--accent:#60a5fa;--good:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}[hidden]{display:none!important}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.muted{color:var(--muted);font-size:13px}.big{font-size:22px;font-weight:600}.good{color:var(--good)}.bad{color:var(--bad)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+svg{width:100%;height:160px;display:block}polyline{fill:none;stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke}
+input,button,a.button{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+button,a.button{cursor:pointer;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;text-decoration:none;display:inline-block}
+.alert{border-color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Paper trading BTC + ETH</h1><div class="muted">Simulação. Não há dinheiro nem ordens reais.</div></header>
+  <section id="login">
+    <form id="form">
+      <label for="password">Password</label><br>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button>Entrar</button>
+    </form>
+    <p id="error" class="bad" role="alert"></p>
+  </section>
+  <div id="app" hidden style="display:grid;gap:16px;grid-template-columns:minmax(0,1fr)">
+    <section id="warning" class="alert" role="alert" hidden></section>
+    <section>
+      <h2>Controlo: <span id="state"></span></h2>
+      <p class="muted" id="when"></p>
+      <a class="button" id="control" target="_blank" rel="noopener">Ativar, pausar ou forçar (no GitHub)</a>
+      <p class="muted">Abre o GitHub: "Run workflow", escolha a ação e confirme. A página atualiza em poucos minutos.</p>
+    </section>
+    <section class="grid" id="cards"></section>
+    <section class="scroll"><h2>Alocação</h2><table id="allocation"></table></section>
+    <section>
+      <h2>Evolução do capital</h2><svg viewBox="0 0 600 160" preserveAspectRatio="none"><polyline id="equity"/></svg><div class="muted" id="equityNote"></div>
+      <h2 style="margin-top:16px">Drawdown</h2><svg viewBox="0 0 600 160" preserveAspectRatio="none"><polyline id="drawdown" style="stroke:var(--bad)"/></svg><div class="muted" id="drawdownNote"></div>
+    </section>
+    <section class="scroll"><h2 id="signalTitle">Sinal semanal</h2><table id="signal"></table></section>
+    <section class="scroll"><h2>Últimas ordens simuladas</h2><table id="orders"></table></section>
+    <section><h2>Eventos</h2><div id="events"></div></section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const eur = v => v.toLocaleString("pt-PT", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
+const pct = v => (v * 100).toFixed(1) + "%";
+const when = iso => iso.slice(0, 16).replace("T", " ") + " UTC";
+const onPages = location.hostname.endsWith(".github.io");
+const owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
+// raw.githubusercontent mostra o último commit sem esperar por uma nova publicação do Pages
+const dataUrl = onPages ? `https://raw.githubusercontent.com/${owner}/${repo}/main/bot/data.enc` : "data.enc";
+let password = null, timer = null;
+
+async function decrypt(buffer, secret) {
+  const bytes = new Uint8Array(buffer);
+  if (new TextDecoder().decode(bytes.slice(0, 3)) !== "PB1") throw new Error("formato desconhecido");
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt: bytes.slice(3, 19), iterations: 600000, hash: "SHA-256"},
+    base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: bytes.slice(19, 31), additionalData: bytes.slice(0, 3)}, key, bytes.slice(31));
+  const stream = new Blob([plain]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return JSON.parse(await new Response(stream).text());
+}
+
+async function livePrices() {
+  try {
+    const r = await (await fetch("https://api.kraken.com/0/public/Ticker?pair=XXBTZEUR,XETHZEUR", {cache: "no-store"})).json();
+    const mid = p => (Number(r.result[p].b[0]) + Number(r.result[p].a[0])) / 2;
+    return {BTC: mid("XXBTZEUR"), ETH: mid("XETHZEUR")};
+  } catch { return null; }
+}
+
+function el(tag, text, cls) {              // sempre textContent: nada vindo dos dados é interpretado como HTML
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function table(id, head, rows) {
+  const t = $(id); t.replaceChildren();
+  if (!rows.length) { t.append(el("caption", "Sem dados ainda.", "muted")); return; }
+  for (const [i, row] of [head, ...rows].entries()) {
+    const tr = el("tr");
+    for (const cell of row) tr.append(el(i ? "td" : "th", Array.isArray(cell) ? cell[0] : cell, Array.isArray(cell) ? cell[1] : ""));
+    t.append(tr);
+  }
+}
+function points(values, top) {
+  const low = Math.min(...values), high = top ?? Math.max(...values), span = (high - low) || 1;
+  const step = 600 / Math.max(values.length - 1, 1);
+  return values.map((v, i) => `${(i * step).toFixed(1)},${(160 - (v - low) / span * 150 - 5).toFixed(1)}`).join(" ");
+}
+
+function render(d, prices) {
+  const closes = d.equity.map(r => r.total);
+  const lastClose = closes.length ? closes[closes.length - 1] : d.initial;
+  const values = prices ? {BTC: d.held.BTC * prices.BTC, ETH: d.held.ETH * prices.ETH} : null;
+  const total = values ? d.cash + values.BTC + values.ETH : lastClose;
+  const series = [d.initial, ...closes, total];
+  let peak = d.initial;
+  const dd = series.map(v => { peak = Math.max(peak, v); return v / peak - 1; });
+  const pnl = total - d.initial;
+
+  const ageHours = (Date.now() - Date.parse(d.generated_at)) / 3600000;
+  $("warning").hidden = ageHours < 36 && !!prices;
+  $("warning").textContent = [ageHours >= 36 ? `O robô não corre há ${Math.round(ageHours)} horas. Veja o separador Actions no GitHub.` : "",
+    prices ? "" : "Sem preço ao vivo da Kraken: valores ao último fecho."].join(" ");
+  $("state").textContent = d.active ? "ATIVO" : "EM PAUSA";
+  $("state").className = d.active ? "good" : "bad";
+  $("when").textContent = `Estado de ${when(d.generated_at)} · próxima execução prevista ${when(d.next_run)} (o GitHub pode atrasar)`;
+
+  $("cards").replaceChildren(...[
+    [prices ? "Valor (preço ao vivo)" : "Valor (último fecho)", eur(total), ""],
+    ["Lucro / prejuízo", eur(pnl), pct(total / d.initial - 1), pnl >= 0 ? "good" : "bad"],
+    ["Drawdown atual / máximo", pct(dd[dd.length - 1]), "máx. " + pct(Math.min(...dd))],
+    ["Comissões + spread/slippage", eur(d.fees + d.slippage), `${eur(d.fees)} + ${eur(d.slippage)}`],
+    ["Imposto estimado (aprox.)", eur(d.tax), "não deduzido do saldo"],
+    ["Sharpe / volatilidade", d.sharpe === null ? "—" : d.sharpe.toFixed(2), d.vol === null ? "mínimo 30 dias" : pct(d.vol)],
+  ].map(([label, big, small, cls]) => { const box = el("div"); box.append(el("div", label, "muted"), el("div", big, "big " + (cls || "")), el("div", small, "muted")); return box; }));
+
+  table("allocation", ["Ativo", "Quantidade", "Valor", "Peso"], [
+    ...["BTC", "ETH"].map(a => [a, d.held[a].toFixed(8), values ? eur(values[a]) : "—", values ? pct(values[a] / total) : "—"]),
+    ["Cash EUR", "", eur(d.cash), values ? pct(d.cash / total) : "—"]]);
+  $("equity").setAttribute("points", points(series));
+  $("drawdown").setAttribute("points", points(dd, 0));
+  $("equityNote").textContent = `mín. ${eur(Math.min(...series))} · máx. ${eur(Math.max(...series))}`;
+  $("drawdownNote").textContent = "pior: " + pct(Math.min(...dd));
+
+  const s = d.signal;
+  $("signalTitle").textContent = s ? `Sinal semanal (fecho de domingo ${s.date})` : "Sinal semanal";
+  const trend = up => up ? ["▲ sobe", "good"] : ["▼ desce", "bad"];
+  table("signal", ["Ativo", "Fecho", "30d", "90d", "365d", "Vol. 60d", "Peso alvo"], s ? [
+    ...Object.entries(s.assets).map(([a, x]) => [a, eur(x.close), trend(x.trends["30"]), trend(x.trends["90"]), trend(x.trends["365"]), pct(x.vol), pct(x.weight)]),
+    ["Cash", "", "", "", "", "", pct(s.cash_weight)]] : []);
+  table("orders", ["Data", "Ordem", "Quantidade", "Preço exec.", "Valor", "Comissão", "Spread + slippage", "Origem"],
+    d.orders.map(o => [when(o.ts), `${o.side} ${o.asset}`, o.qty.toFixed(8), eur(o.price), eur(o.notional), eur(o.fee), eur(o.spread_slippage), o.reason]));
+  $("events").replaceChildren(...d.events.map(e => el("div", `${when(e.ts)} · ${e.message}`, "muted")));
+}
+
+async function refresh() {
+  const response = await fetch(`${dataUrl}?t=${Date.now()}`, {cache: "no-store"});
+  if (!response.ok) throw new Error("Ainda não há dados: corra o workflow uma vez no GitHub.");
+  const buffer = await response.arrayBuffer();
+  let data;
+  try { data = await decrypt(buffer, password); }
+  catch { throw new Error("Password errada."); }
+  render(data, await livePrices());
+}
+
+$("control").href = onPages ? `https://github.com/${owner}/${repo}/actions/workflows/paper-bot.yml` : "#";
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  password = $("password").value;
+  $("error").textContent = "A decifrar…";
+  try {
+    await refresh();
+    $("error").textContent = "";
+    $("login").hidden = true; $("app").hidden = false;
+    clearInterval(timer);
+    timer = setInterval(() => refresh().catch(() => {}), 60000);
+  } catch (err) { $("error").textContent = err.message; }
+});
+// ao voltar ao separador no telemóvel, atualiza logo
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) refresh().catch(() => {}); });
+</script>
+</body>
+</html>

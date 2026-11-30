@@ -4,3 +4,7 @@ __pycache__/
 *.log
 
 research/*.pkl
+
+.env
+data_bot/
+.venv-bot/

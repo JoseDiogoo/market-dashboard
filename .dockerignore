@@ -1,0 +1,5 @@
+*
+!requirements-bot.txt
+!src
+!web
+**/__pycache__

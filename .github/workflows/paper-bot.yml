@@ -1,0 +1,51 @@
+name: Paper trading
+on:
+  schedule:
+    # execução semanal: segunda 23:52 UTC, com repetições na terça (o GitHub atrasa ou perde agendamentos;
+    # o robô aceita até 24 h de atraso e nunca executa o mesmo sinal duas vezes)
+    - cron: "52 23 * * 1"
+    - cron: "22 1,4,8,13,19 * * 2"
+    # um registo diário da carteira
+    - cron: "22 0 * * *"
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "Ação (forcar = rebalancear agora, fora do calendário)"
+        type: choice
+        options: [atualizar, ativar, pausar, forcar]
+        default: atualizar
+permissions:
+  contents: write
+concurrency:
+  group: paper-bot        # nunca dois ciclos em simultâneo
+  cancel-in-progress: false
+jobs:
+  ciclo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # o commit mais recente, não o do momento em que entrou na fila
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "cryptography>=43,<51"
+      - name: Correr um ciclo
+        env:
+          BOT_PASSWORD: ${{ secrets.BOT_PASSWORD }}
+          ACAO: ${{ inputs.acao || 'atualizar' }}
+          INITIAL_CAPITAL: ${{ vars.INITIAL_CAPITAL }}
+        run: python -m src.cloud "$ACAO"
+      - name: Guardar o estado cifrado
+        run: |
+          git add bot/state.enc bot/data.enc
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "paper-bot"
+          git config user.email "paper-bot@users.noreply.github.com"
+          git commit -m "Paper trading: estado"
+          for tentativa in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1
