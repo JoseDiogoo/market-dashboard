@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.kraken.com; base-uri 'none'">
+<title>Scalping simulado em direto</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fcfcfb;--text:#17202a;--muted:#5f6b7a;--line:#dde2e8;--one:#2a78d6;--two:#eb6834;--good:#15803d;--bad:#b91c1c}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#1a1a19;--text:#e6e9ee;--muted:#9aa5b4;--line:#2a313c;--one:#3987e5;--two:#d95926;--good:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1500px;margin:0 auto;padding:12px;display:grid;gap:12px}
+h1{font-size:19px;margin:0}h2{font-size:13px;margin:12px 0 4px}a{color:var(--one)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.panels{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,600px),1fr))}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end}label{display:grid;gap:2px;font-size:12px;color:var(--muted)}
+select,input{font:inherit;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}input{width:100px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.price{font-size:24px;font-weight:600}
+.muted{color:var(--muted);font-size:12px}.good{color:var(--good)}.bad{color:var(--bad)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:8px}
+.tiles div{border:1px solid var(--line);border-radius:8px;padding:8px}.tiles b{display:block;font-size:18px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
+th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+tr.selected td{font-weight:700}
+.key{display:inline-block;width:18px;border-top:3px solid var(--one);vertical-align:middle;margin:0 4px 0 10px}.key.two{border-color:var(--two)}.key.three{border-top:2px dashed var(--muted)}
+svg{width:100%;display:block;touch-action:pan-y}svg.priceChart{height:340px;cursor:crosshair}svg.rsiChart{height:90px}svg.equityChart{height:130px}
+svg text{fill:var(--muted);font-size:11px}svg .grid{stroke:var(--line)}svg .cross{stroke:var(--muted);stroke-dasharray:2 3}
+svg .up{stroke:var(--good);fill:var(--card)}svg .down{stroke:var(--bad);fill:var(--bad)}
+svg path.line{fill:none;stroke:var(--one);stroke-width:2}svg path.line.two{stroke:var(--two)}svg path.line.band{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 3}
+svg path.mark{stroke:var(--text);stroke-width:1.5}svg path.mark.buy{fill:var(--good)}svg path.mark.sell{fill:var(--bad)}
+svg .link{stroke:var(--text);stroke-width:1;stroke-dasharray:1 3}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Scalping simulado em direto</h1>
+    <div class="muted">Preços reais da Kraken. <b>Nenhuma ordem real é enviada.</b> <a href="./">Carteira semanal (com password)</a></div></header>
+  <section>
+    <div class="controls">
+      <label>Velas<select id="interval"><option value="1">1 minuto</option><option value="5" selected>5 minutos</option><option value="15">15 minutos</option><option value="60">1 hora</option></select></label>
+      <label>Estratégia<select id="strategy"></select></label>
+      <label>Velas no gráfico<select id="visible"><option>60</option><option selected>150</option><option>360</option><option>720</option></select></label>
+      <label>Capital (€)<input id="capital" type="number" min="10" step="10" value="200"></label>
+      <label>Por trade (€)<input id="stake" type="number" min="1" step="1" value="10"></label>
+      <label>Comissão por lado (%)<input id="fee" type="number" min="0" max="5" step="0.05" value="0.80"></label>
+      <label>Slippage por lado (%)<input id="slippage" type="number" min="0" max="5" step="0.05" value="0.10"></label>
+    </div>
+    <p id="rule" class="muted"></p>
+    <p class="muted">A simulação é recalculada sobre as últimas 720 velas (o máximo que a Kraken dá) a cada 10 segundos e não guarda histórico. Decide no fecho de uma vela e executa à abertura da seguinte. Só compra e vende o que comprou, sem alavancagem. Amostras curtas: um bom resultado aqui não prova que a regra funciona.</p>
+    <div id="error" class="bad" role="status"></div>
+  </section>
+  <div class="panels" id="panels"></div>
+</main>
+<script src="sim.js"></script>
+<script src="live.js"></script>
+</body>
+</html>
