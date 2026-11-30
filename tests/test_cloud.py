@@ -59,6 +59,11 @@ class CloudTests(unittest.TestCase):
             self.run_bot("ativar", password="outra-password-errada")
         self.assertEqual(before, [(self.dir / n).read_bytes() for n in ("state.enc", "data.enc")])
 
+    def test_spaces_and_newlines_around_password_are_ignored(self):
+        self.run_bot(password=f"  {PASSWORD}
+")
+        self.assertIn("active", self.data())
+
     def test_lost_state_is_not_replaced_by_empty_portfolio(self):
         self.run_bot()
         (self.dir / "state.enc").unlink()

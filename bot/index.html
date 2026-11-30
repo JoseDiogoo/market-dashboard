@@ -164,7 +164,7 @@ async function refresh() {
 $("control").href = onPages ? `https://github.com/${owner}/${repo}/actions/workflows/paper-bot.yml` : "#";
 $("form").addEventListener("submit", async event => {
   event.preventDefault();
-  password = $("password").value;
+  password = $("password").value.trim();
   $("error").textContent = "A decifrar…";
   try {
     await refresh();

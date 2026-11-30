@@ -68,7 +68,8 @@ def run(action: str, directory: Path, password: str, now=None, feed=data_feed, c
     """Devolve True se os ficheiros mudaram. Se algo falhar, ficam como estavam."""
     if action not in ACTIONS:
         raise ValueError(f"ação desconhecida; use uma de {ACTIONS}")
-    if len(password or "") < 16:
+    password = (password or "").strip()   # um Enter ou espaço colado no secret não conta; a página faz o mesmo
+    if len(password) < 16:
         raise ValueError("BOT_PASSWORD tem de ter pelo menos 16 caracteres")
     now = now or datetime.now(timezone.utc)
     directory.mkdir(parents=True, exist_ok=True)
